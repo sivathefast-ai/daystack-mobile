@@ -1,4 +1,11 @@
-import { Check, Plus, Trash2, X } from 'lucide-react-native';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   Modal,
@@ -26,7 +33,11 @@ import {
   logGoalContribution,
   recordSubscriptionPayment,
 } from '../storage/store';
-import type { FinanceProfileData, RecurrenceFrequency } from '../types/finance';
+import type {
+  FinanceProfileData,
+  RecurrenceFrequency,
+  Transaction,
+} from '../types/finance';
 import {
   computeCategorySpending,
   computeRecurringSummary,
@@ -34,13 +45,39 @@ import {
   evaluateGoalProgress,
   formatMoney,
 } from '../utils/finance';
+import { BreakdownDetailModal } from './BreakdownDetailModal';
 import { FinanceIcon } from './FinanceIcon';
 
-export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData }) {
+function shiftMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y || 2026, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y || 2026, (m || 1) - 1, 1);
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+export function PlanningAnalyticsSection({
+  data,
+  onEditTransaction,
+}: {
+  data: FinanceProfileData;
+  onEditTransaction?: (tx: Transaction) => void;
+}) {
   const { theme } = useDaystackTheme();
   const today = getTodayIsoDate();
-  const monthKey = getCurrentMonthKey();
+  const currentMonthKey = getCurrentMonthKey();
   const { currency, privacyMode } = data.preferences;
+
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const [detailTarget, setDetailTarget] = useState<
+    | { kind: 'category'; categoryId: string }
+    | { kind: 'budget'; budgetId: string }
+    | null
+  >(null);
 
   const [budgetModal, setBudgetModal] = useState(false);
   const [bdgName, setBdgName] = useState('');
@@ -65,9 +102,62 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
   );
 
   const categoryBreakdown = useMemo(
-    () => computeCategorySpending(data, monthKey),
-    [data, monthKey]
+    () => computeCategorySpending(data, selectedMonth),
+    [data, selectedMonth]
   );
+
+  const monthTotalSpend = useMemo(
+    () =>
+      Math.round(
+        categoryBreakdown.reduce((sum, item) => sum + item.total, 0) * 100
+      ) / 100,
+    [categoryBreakdown]
+  );
+
+  const selectedCategoryDetail = useMemo(() => {
+    if (detailTarget?.kind !== 'category') return null;
+    const entry = categoryBreakdown.find(
+      (c) => c.category.id === detailTarget.categoryId
+    );
+    if (!entry) return null;
+    const txs = data.transactions
+      .filter(
+        (tx) =>
+          tx.type === 'expense' &&
+          tx.date.startsWith(selectedMonth) &&
+          tx.categoryId === entry.category.id
+      )
+      .sort(
+        (a, b) =>
+          b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+      );
+    const matchingBudgets = budgetEvals.filter(
+      (ev) =>
+        ev.budget.categoryIds.length === 0 ||
+        ev.budget.categoryIds.includes(entry.category.id)
+    );
+    return { entry, txs, matchingBudgets };
+  }, [detailTarget, categoryBreakdown, data.transactions, selectedMonth, budgetEvals]);
+
+  const selectedBudgetDetail = useMemo(() => {
+    if (detailTarget?.kind !== 'budget') return null;
+    const ev = budgetEvals.find((b) => b.budget.id === detailTarget.budgetId);
+    if (!ev) return null;
+    const catSet = new Set(ev.budget.categoryIds);
+    const txs = data.transactions
+      .filter(
+        (tx) =>
+          tx.type === 'expense' &&
+          tx.date >= ev.startDate &&
+          tx.date <= ev.endDate &&
+          (catSet.size === 0 || catSet.has(tx.categoryId))
+      )
+      .sort(
+        (a, b) =>
+          b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+      );
+    return { ev, txs };
+  }, [detailTarget, budgetEvals, data.transactions]);
 
   const recurringSummary = useMemo(
     () => computeRecurringSummary(data.subscriptions),
@@ -117,12 +207,52 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
     <View style={styles.root}>
       {/* Category Spend Breakdown */}
       <Card style={styles.sectionCard}>
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-          Monthly Category Breakdown
-        </Text>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+              Category Breakdown
+            </Text>
+            <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+              {formatMonthLabel(selectedMonth)} · Total{' '}
+              {formatMoney(monthTotalSpend, currency, privacyMode)}
+            </Text>
+          </View>
+          <View style={styles.monthNav}>
+            <Pressable
+              onPress={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+              hitSlop={8}
+              style={[
+                styles.monthBtn,
+                {
+                  backgroundColor: theme.bgSecondary,
+                  borderColor: theme.borderSecondary,
+                },
+              ]}
+              accessibilityLabel="Previous month"
+            >
+              <ChevronLeft size={16} color={theme.textSecondary} />
+            </Pressable>
+            <Pressable
+              disabled={selectedMonth >= currentMonthKey}
+              onPress={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+              hitSlop={8}
+              style={[
+                styles.monthBtn,
+                {
+                  backgroundColor: theme.bgSecondary,
+                  borderColor: theme.borderSecondary,
+                  opacity: selectedMonth >= currentMonthKey ? 0.4 : 1,
+                },
+              ]}
+              accessibilityLabel="Next month"
+            >
+              <ChevronRight size={16} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+        </View>
         {categoryBreakdown.length === 0 ? (
           <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-            No expenses recorded this month yet.
+            No expenses recorded for {formatMonthLabel(selectedMonth)}.
           </Text>
         ) : (
           <View style={{ gap: Space.md }}>
@@ -130,34 +260,75 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
               const barColor =
                 ChartBarColors[category.barColorVar] ?? theme.bgBrandSolid;
               return (
-                <View key={category.id} style={{ gap: 6 }}>
+                <Pressable
+                  key={category.id}
+                  onPress={() =>
+                    setDetailTarget({ kind: 'category', categoryId: category.id })
+                  }
+                  style={({ pressed }) => [
+                    styles.breakdownRow,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
                   <View style={styles.headerRow}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        flex: 1,
+                      }}
+                    >
                       <FinanceIcon
                         name={category.icon}
                         size={15}
-                        color={theme.utility[category.badgeColor]?.text ?? theme.textSecondary}
+                        color={
+                          theme.utility[category.badgeColor]?.text ??
+                          theme.textSecondary
+                        }
                       />
-                      <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                      <Text
+                        style={[styles.itemTitle, { color: theme.textPrimary }]}
+                        numberOfLines={1}
+                      >
                         {category.label}
                       </Text>
                     </View>
-                    <Text style={[styles.itemAmount, { color: theme.textPrimary }]}>
-                      {formatMoney(total, currency, privacyMode)} ({sharePercent}%)
-                    </Text>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <Text
+                        style={[styles.itemAmount, { color: theme.textPrimary }]}
+                      >
+                        {formatMoney(total, currency, privacyMode)} (
+                        {sharePercent}%)
+                      </Text>
+                      <ChevronRight size={15} color={theme.textQuaternary} />
+                    </View>
                   </View>
                   <View style={[styles.track, { backgroundColor: theme.bgTertiary }]}>
                     <View
                       style={[
                         styles.fill,
-                        { backgroundColor: barColor, width: `${Math.min(100, sharePercent)}%` },
+                        {
+                          backgroundColor: barColor,
+                          width: `${Math.min(100, sharePercent)}%`,
+                        },
                       ]}
                     />
                   </View>
                   <Text style={[styles.tinyText, { color: theme.textQuaternary }]}>
-                    {count} transaction(s)
+                    {count} transaction(s) · Tap for details
                   </Text>
-                </View>
+                </Pressable>
               );
             })}
           </View>
@@ -200,16 +371,33 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
                     : 'success';
 
               return (
-                <View key={ev.budget.id} style={{ gap: 6 }}>
+                <Pressable
+                  key={ev.budget.id}
+                  onPress={() =>
+                    setDetailTarget({ kind: 'budget', budgetId: ev.budget.id })
+                  }
+                  style={({ pressed }) => [
+                    styles.breakdownRow,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
                   <View style={styles.headerRow}>
                     <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
                       {ev.budget.name}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Badge label={`${ev.percentUsed}%`} color={badgeColor} size="sm" />
-                      <Pressable onPress={() => deleteBudgetItem(ev.budget.id)}>
+                      <Pressable
+                        onPress={() => deleteBudgetItem(ev.budget.id)}
+                        hitSlop={8}
+                      >
                         <Trash2 size={15} color={theme.textQuaternary} />
                       </Pressable>
+                      <ChevronRight size={15} color={theme.textQuaternary} />
                     </View>
                   </View>
                   <View style={[styles.track, { backgroundColor: theme.bgTertiary }]}>
@@ -225,9 +413,9 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
                   </View>
                   <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
                     {formatMoney(ev.actual, currency, privacyMode)} of{' '}
-                    {formatMoney(ev.limit, currency, privacyMode)} ({ev.periodLabel})
+                    {formatMoney(ev.limit, currency, privacyMode)} ({ev.periodLabel}) · Tap for details
                   </Text>
-                </View>
+                </Pressable>
               );
             })}
           </View>
@@ -472,6 +660,116 @@ export function PlanningAnalyticsSection({ data }: { data: FinanceProfileData })
           </Card>
         </View>
       </Modal>
+
+      {/* Category Breakdown Detail Modal */}
+      {selectedCategoryDetail ? (
+        <BreakdownDetailModal
+          visible
+          title={selectedCategoryDetail.entry.category.label}
+          subtitle={`${formatMonthLabel(selectedMonth)} · ${selectedCategoryDetail.entry.count} transaction(s)`}
+          icon={selectedCategoryDetail.entry.category.icon}
+          badgeColor={selectedCategoryDetail.entry.category.badgeColor}
+          summaryMetrics={[
+            {
+              label: 'Total Spent',
+              value: formatMoney(
+                selectedCategoryDetail.entry.total,
+                currency,
+                privacyMode
+              ),
+            },
+            {
+              label: 'Share',
+              value: `${selectedCategoryDetail.entry.sharePercent}%`,
+            },
+            {
+              label: 'Avg / Txn',
+              value: formatMoney(
+                selectedCategoryDetail.entry.count > 0
+                  ? selectedCategoryDetail.entry.total /
+                      selectedCategoryDetail.entry.count
+                  : 0,
+                currency,
+                privacyMode
+              ),
+            },
+          ]}
+          budgetSummaries={selectedCategoryDetail.matchingBudgets}
+          onCreateBudget={() => {
+            const cat = selectedCategoryDetail.entry.category;
+            setBdgCatId(cat.id);
+            setBdgName(cat.label);
+            setDetailTarget(null);
+            setBudgetModal(true);
+          }}
+          transactions={selectedCategoryDetail.txs}
+          accounts={data.accounts}
+          currency={currency}
+          privacyMode={privacyMode}
+          onSelectTransaction={onEditTransaction}
+          onClose={() => setDetailTarget(null)}
+        />
+      ) : null}
+
+      {/* Budget Breakdown Detail Modal */}
+      {selectedBudgetDetail ? (
+        <BreakdownDetailModal
+          visible
+          title={selectedBudgetDetail.ev.budget.name}
+          subtitle={`${selectedBudgetDetail.ev.periodLabel} (${selectedBudgetDetail.ev.startDate} to ${selectedBudgetDetail.ev.endDate})`}
+          icon={
+            data.categories.find(
+              (c) => c.id === selectedBudgetDetail.ev.budget.categoryIds[0]
+            )?.icon ?? 'bar-chart'
+          }
+          badgeColor={
+            selectedBudgetDetail.ev.status === 'exceeded'
+              ? 'error'
+              : selectedBudgetDetail.ev.status === 'warning'
+                ? 'warning'
+                : 'success'
+          }
+          summaryMetrics={[
+            {
+              label: 'Spent',
+              value: formatMoney(
+                selectedBudgetDetail.ev.actual,
+                currency,
+                privacyMode
+              ),
+            },
+            {
+              label: 'Limit',
+              value: formatMoney(
+                selectedBudgetDetail.ev.limit,
+                currency,
+                privacyMode
+              ),
+            },
+            {
+              label:
+                selectedBudgetDetail.ev.remaining >= 0 ? 'Remaining' : 'Over',
+              value: formatMoney(
+                Math.abs(selectedBudgetDetail.ev.remaining),
+                currency,
+                privacyMode
+              ),
+              tone:
+                selectedBudgetDetail.ev.status === 'exceeded'
+                  ? 'error'
+                  : selectedBudgetDetail.ev.status === 'warning'
+                    ? 'warning'
+                    : 'success',
+            },
+          ]}
+          transactions={selectedBudgetDetail.txs}
+          accounts={data.accounts}
+          currency={currency}
+          privacyMode={privacyMode}
+          onSelectTransaction={onEditTransaction}
+          onClose={() => setDetailTarget(null)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -522,6 +820,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: Space.lg,
     paddingVertical: Space.md,
+  },
+  breakdownRow: {
+    gap: 6,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    paddingHorizontal: Space.lg,
+    paddingVertical: Space.md,
+  },
+  monthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  monthBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalBackdrop: {
     flex: 1,

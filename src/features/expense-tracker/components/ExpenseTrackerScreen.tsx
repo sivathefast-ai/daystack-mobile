@@ -193,7 +193,7 @@ export function ExpenseTrackerScreen() {
         ) : section === 'categories' ? (
           <CategoriesSection data={data} />
         ) : (
-          <PlanningAnalyticsSection data={data} />
+          <PlanningAnalyticsSection data={data} onEditTransaction={openEditTx} />
         )}
       </ScrollView>
 

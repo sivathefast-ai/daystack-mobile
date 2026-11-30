@@ -342,6 +342,8 @@ function getPeriodBounds(
 export interface BudgetEvaluation {
   budget: BudgetItem;
   periodLabel: string;
+  startDate: string;
+  endDate: string;
   actual: number;
   limit: number;
   remaining: number;
@@ -387,6 +389,8 @@ export function evaluateBudgetProgress(
   return {
     budget,
     periodLabel: bounds.label,
+    startDate: bounds.start,
+    endDate: bounds.end,
     actual,
     limit: budget.amount,
     remaining,
