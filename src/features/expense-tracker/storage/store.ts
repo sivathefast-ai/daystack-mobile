@@ -1120,6 +1120,44 @@ export function loadSampleProfileData(): void {
   });
 }
 
+export function getFinanceRootStateSnapshot(): FinanceRootState {
+  return clientState;
+}
+
+export function exportFinanceBackupJson(): string {
+  return JSON.stringify(
+    {
+      app: 'utility-hub/paisa-finance',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      state: clientState,
+    },
+    null,
+    2
+  );
+}
+
+export function importFinanceBackupPayload(
+  raw: unknown
+): { ok: true; profileCount: number } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Invalid finance backup object.' };
+  }
+  const rec = raw as Record<string, unknown>;
+  const candidate =
+    rec.state && typeof rec.state === 'object' ? rec.state : raw;
+  const candObj = candidate as Partial<FinanceRootState>;
+  if (!Array.isArray(candObj.profiles) || !candObj.dataByProfile) {
+    return {
+      ok: false,
+      error: 'Backup does not contain Expense Tracker profiles.',
+    };
+  }
+  const normalized = normalizeRootState(candidate);
+  void persistState(normalized);
+  return { ok: true, profileCount: normalized.profiles.length };
+}
+
 export function resetActiveProfileData(mode: 'transactions-only' | 'all'): void {
   if (mode === 'transactions-only') {
     updateActiveProfileData((d) => ({ ...d, transactions: [] }));

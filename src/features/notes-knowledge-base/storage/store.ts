@@ -534,6 +534,29 @@ export function restoreNoteSnapshot(noteId: string, snapshotId: string) {
   });
 }
 
+export function getNotesStoreSnapshotData(): NotesStoreData {
+  return clientData;
+}
+
+export function exportNotesBackupJson(): string {
+  return JSON.stringify(clientData, null, 2);
+}
+
+export function importNotesBackupPayload(
+  raw: unknown
+): { ok: true; noteCount: number } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Invalid notes backup object.' };
+  }
+  const obj = raw as Partial<NotesStoreData>;
+  if (!Array.isArray(obj.notes)) {
+    return { ok: false, error: 'Backup is not a valid Notes & KB file.' };
+  }
+  const next = mergeWithDefaults(obj);
+  void persistState(next);
+  return { ok: true, noteCount: next.notes.length };
+}
+
 export function resetNotesWorkspace(mode: 'starter' | 'empty') {
   if (mode === 'starter') {
     void persistState(createDefaultStoreData(new Date().toISOString()));

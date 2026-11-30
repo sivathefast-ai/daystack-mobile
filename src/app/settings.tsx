@@ -1,11 +1,14 @@
 import {
   CheckCircle2,
   Cloud,
+  Download,
+  FileJson,
   LogOut,
   Plus,
   RefreshCw,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
@@ -22,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { LocalBackupModal } from '@/components/ui/LocalBackupModal';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
   createProfile,
@@ -81,6 +85,9 @@ export default function SettingsScreen() {
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [backupModal, setBackupModal] = useState<'export' | 'import' | null>(
+    null
+  );
 
   const handleAuth = async () => {
     if (!email.trim() || !password) {
@@ -348,6 +355,38 @@ export default function SettingsScreen() {
                 updateProfilePreferences({ privacyMode: nextVal });
                 setStatusMsg(nextVal ? 'Privacy mode enabled.' : 'Privacy mode disabled.');
               }}
+            />
+          </View>
+        </Card>
+
+        {/* Local Data Backup (Import & Export) */}
+        <Card style={styles.card}>
+          <View style={styles.switchRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <FileJson size={18} color={theme.fgBrandPrimary} />
+              <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+                Local Backup (Import & Export)
+              </Text>
+            </View>
+            <Badge label="Offline JSON" color="brand" size="sm" />
+          </View>
+          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+            Export or import local JSON backups for Expense Tracker, Notes, To-Do & Hobbies — works offline without Cloud Sync.
+          </Text>
+          <View style={styles.pillRow}>
+            <Button
+              label="Export JSON"
+              hierarchy="secondary-color"
+              onPress={() => setBackupModal('export')}
+              iconLeading={<Download size={14} color={theme.utility.brand.text} />}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Import JSON"
+              hierarchy="secondary-gray"
+              onPress={() => setBackupModal('import')}
+              iconLeading={<Upload size={14} color={theme.textSecondary} />}
+              style={{ flex: 1 }}
             />
           </View>
         </Card>
@@ -703,6 +742,13 @@ export default function SettingsScreen() {
           />
         </Card>
       </ScrollView>
+
+      <LocalBackupModal
+        visible={backupModal !== null}
+        initialTab={backupModal ?? 'export'}
+        onImported={(msg) => setStatusMsg(msg)}
+        onClose={() => setBackupModal(null)}
+      />
     </SafeAreaView>
   );
 }

@@ -290,6 +290,36 @@ export function updateTodoHobbyPreferences(
   });
 }
 
+export function getTodoStoreSnapshotData(): TodoHobbyStoreData {
+  return clientData;
+}
+
+export function exportTodoBackupJson(): string {
+  return JSON.stringify(clientData, null, 2);
+}
+
+export function importTodoBackupPayload(
+  raw: unknown
+): { ok: true; taskCount: number; hobbyCount: number } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Invalid to-do & hobby backup object.' };
+  }
+  const obj = raw as Partial<TodoHobbyStoreData>;
+  if (!Array.isArray(obj.tasks) && !Array.isArray(obj.hobbies)) {
+    return {
+      ok: false,
+      error: 'Backup does not look like a To-Do & Hobby Tracker file.',
+    };
+  }
+  const next = mergeWithDefaults(obj);
+  void persistState(next);
+  return {
+    ok: true,
+    taskCount: next.tasks.length,
+    hobbyCount: next.hobbies.length,
+  };
+}
+
 export function resetTodoHobbyData(
   mode: 'starter' | 'empty',
   todayIso: string
