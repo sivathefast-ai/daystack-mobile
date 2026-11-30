@@ -34,6 +34,12 @@ import {
   updateProfilePreferences,
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
+import {
+  resetNotesWorkspace,
+  syncNotesNowWithCloud,
+  updateNotesPreferences,
+  useNotesState,
+} from '@/features/notes-knowledge-base/storage/store';
 import { confirmAction } from '@/lib/confirm';
 import { SUPPORTED_CURRENCIES } from '@/lib/format';
 import {
@@ -49,6 +55,7 @@ import { Palette, Radius, Space, type ThemeMode } from '@/theme/tokens';
 export default function SettingsScreen() {
   const { theme, themeMode, setThemeMode } = useDaystackTheme();
   const { state, activeProfile, data } = useFinanceState();
+  const { data: notesData } = useNotesState();
   const auth = useMobileAuth();
   const sync = useFinanceSyncStatus();
 
@@ -368,7 +375,10 @@ export default function SettingsScreen() {
                   label="Sync Now"
                   hierarchy="secondary-color"
                   onPress={() => {
-                    void syncNowWithCloud().then(() => setStatusMsg('Synced with cloud.'));
+                    void Promise.all([
+                      syncNowWithCloud(),
+                      syncNotesNowWithCloud(),
+                    ]).then(() => setStatusMsg('Synced finance and notes with cloud.'));
                   }}
                   iconLeading={<RefreshCw size={14} color={theme.utility.brand.text} />}
                   style={{ flex: 1 }}
@@ -448,6 +458,101 @@ export default function SettingsScreen() {
               />
             </View>
           )}
+        </Card>
+
+        {/* Notes Preferences */}
+        <Card style={styles.card}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+            Notes & Knowledge Base
+          </Text>
+
+          <Text style={[styles.itemTitle, { color: theme.textSecondary }]}>
+            Default Note View
+          </Text>
+          <View style={styles.pillRow}>
+            {(['preview', 'write'] as const).map((m) => {
+              const active =
+                (notesData.preferences.defaultEditorMode === 'write'
+                  ? 'write'
+                  : 'preview') === m;
+              return (
+                <Pressable
+                  key={m}
+                  onPress={() => {
+                    updateNotesPreferences({ defaultEditorMode: m });
+                    setStatusMsg(`Default note open mode set to ${m}.`);
+                  }}
+                  style={[
+                    styles.pill,
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      backgroundColor: active
+                        ? theme.utility.brand.bg
+                        : theme.bgSecondary,
+                      borderColor: active
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        color: active
+                          ? theme.utility.brand.text
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {m === 'preview' ? 'Preview' : 'Write'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.switchRow}>
+            <Pressable
+              onPress={() => {
+                const next = !notesData.preferences.showWordCount;
+                updateNotesPreferences({ showWordCount: next });
+              }}
+              style={{ flex: 1 }}
+            >
+              <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                Show Word Count
+              </Text>
+              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                Display word & reading time footer in editor
+              </Text>
+            </Pressable>
+            <Switch
+              value={notesData.preferences.showWordCount}
+              trackColor={{ false: theme.borderPrimary, true: Palette.brand[600] }}
+              thumbColor={Palette.white}
+              onValueChange={(nextVal) => {
+                updateNotesPreferences({ showWordCount: nextVal });
+              }}
+            />
+          </View>
+
+          <Button
+            label="Load Starter Notes"
+            hierarchy="secondary-gray"
+            onPress={() =>
+              confirmAction(
+                'Load Starter Notes',
+                'Replace current notes with starter guide notes and folders?',
+                'Restore',
+                () => {
+                  resetNotesWorkspace('starter');
+                  setStatusMsg('Starter notes restored.');
+                }
+              )
+            }
+          />
         </Card>
 
         {/* Data Utilities */}

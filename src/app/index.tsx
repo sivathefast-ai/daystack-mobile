@@ -25,6 +25,7 @@ import {
   togglePrivacyMode,
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
+import { useNotesState } from '@/features/notes-knowledge-base/storage/store';
 import {
   computeDashboardMetrics,
   formatMoney,
@@ -49,21 +50,20 @@ const UPCOMING_MODULES = [
     icon: CheckSquare,
     color: 'blue' as const,
   },
-  {
-    id: 'notes',
-    name: 'Notes & Knowledge Base',
-    desc: 'Offline Markdown notes, checklists & wiki-links.',
-    icon: FileText,
-    color: 'purple' as const,
-  },
 ];
 
 export default function HubHomeScreen() {
   const router = useRouter();
   const { theme } = useDaystackTheme();
   const { activeProfile, data, isHydrated } = useFinanceState();
+  const { data: notesData, isHydrated: notesHydrated } = useNotesState();
   const monthKey = getCurrentMonthKey();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+
+  const activeNotesCount = useMemo(
+    () => notesData.notes.filter((n) => !n.trashed).length,
+    [notesData.notes]
+  );
 
   const metrics = useMemo(
     () => computeDashboardMetrics(data, monthKey),
@@ -99,14 +99,14 @@ export default function HubHomeScreen() {
         {/* Welcome Hero Card */}
         <Card style={styles.heroCard} padding="lg">
           <View style={styles.heroTop}>
-            <Badge label="1 Active Utility" color="brand" size="sm" dot />
+            <Badge label="2 Active Utilities" color="brand" size="sm" dot />
             <Badge label={`${activeProfile.name} Profile`} color={activeProfile.color} size="sm" />
           </View>
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
             Welcome to Daystack
           </Text>
           <Text style={[styles.heroSubtitle, { color: theme.textTertiary }]}>
-            Offline-first mobile workspace built with the Daystack design system. Expense Tracker is live — more modules coming next.
+            Offline-first mobile workspace built with the Daystack design system. Expense Tracker & Notes are live — more modules coming next.
           </Text>
           <View style={styles.heroActions}>
             <Button
@@ -193,6 +193,44 @@ export default function HubHomeScreen() {
                 </View>
               </View>
               <ArrowRight size={18} color={theme.utility.brand.text} />
+            </Card>
+          </Pressable>
+
+          {/* Active: Notes & Knowledge Base */}
+          <Pressable onPress={() => router.push('/notes')}>
+            <Card
+              style={[
+                styles.moduleCard,
+                { borderColor: theme.utility.purple.border },
+              ]}
+            >
+              <View style={styles.moduleLeft}>
+                <View
+                  style={[
+                    styles.moduleIcon,
+                    {
+                      backgroundColor: theme.utility.purple.bg,
+                      borderColor: theme.utility.purple.border,
+                    },
+                  ]}
+                >
+                  <FileText size={20} color={theme.utility.purple.text} />
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={styles.titleBadgeRow}>
+                    <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
+                      Notes & Knowledge Base
+                    </Text>
+                    <Badge label="Active" color="success" size="sm" dot />
+                  </View>
+                  <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                    {notesHydrated
+                      ? `${activeNotesCount} note(s) · ${notesData.folders.length} folders · Markdown & wiki-links.`
+                      : 'Offline Markdown notes, checklists & wiki-links.'}
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={18} color={theme.utility.purple.text} />
             </Card>
           </Pressable>
 
