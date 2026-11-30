@@ -1,5 +1,6 @@
 import {
   CheckSquare,
+  Compass,
   Flame,
   Plus,
   Sun,
@@ -19,16 +20,23 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import { useTodoHobbyState } from '../storage/store';
-import type { HobbyProfile, TodoTask } from '../types/tracker';
+import type {
+  HobbyProfile,
+  LifeGoalItem,
+  LifeGoalKind,
+  TodoTask,
+} from '../types/tracker';
 import { FocusTimerSection } from './FocusTimerSection';
+import { GoalsBucketSection } from './GoalsBucketSection';
 import { HobbiesSection } from './HobbiesSection';
 import { HobbyModal } from './HobbyModal';
+import { LifeGoalModal } from './LifeGoalModal';
 import { LogHobbyModal } from './LogHobbyModal';
 import { MyDaySection } from './MyDaySection';
 import { TaskSheetModal } from './TaskSheetModal';
 import { TasksSection } from './TasksSection';
 
-export type TodoSection = 'myday' | 'tasks' | 'hobbies' | 'focus';
+export type TodoSection = 'myday' | 'tasks' | 'hobbies' | 'goals' | 'focus';
 
 const SECTIONS: {
   id: TodoSection;
@@ -38,6 +46,7 @@ const SECTIONS: {
   { id: 'myday', label: 'My Day', icon: Sun },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'hobbies', label: 'Hobbies', icon: Flame },
+  { id: 'goals', label: 'Goals', icon: Compass },
   { id: 'focus', label: 'Focus', icon: Timer },
 ];
 
@@ -56,6 +65,11 @@ export function TodoHobbyScreen() {
   const [hobbyModalOpen, setHobbyModalOpen] = useState(false);
   const [editingHobby, setEditingHobby] = useState<HobbyProfile | null>(null);
   const [loggingHobby, setLoggingHobby] = useState<HobbyProfile | null>(null);
+
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<LifeGoalItem | null>(null);
+  const [defaultGoalKind, setDefaultGoalKind] =
+    useState<LifeGoalKind>('bucket_list');
 
   const openNewTask = (opts?: { projectId?: string; myDay?: boolean }) => {
     setEditingTask(null);
@@ -79,6 +93,18 @@ export function TodoHobbyScreen() {
     setHobbyModalOpen(true);
   };
 
+  const openNewGoal = (kind: LifeGoalKind = 'bucket_list') => {
+    setEditingGoal(null);
+    setDefaultGoalKind(kind);
+    setGoalModalOpen(true);
+  };
+
+  const openEditGoal = (goal: LifeGoalItem) => {
+    setEditingGoal(goal);
+    setDefaultGoalKind(goal.kind);
+    setGoalModalOpen(true);
+  };
+
   const openCount = data.tasks.filter((t) => t.status !== 'done').length;
 
   return (
@@ -88,7 +114,7 @@ export function TodoHobbyScreen() {
     >
       <ScreenHeader
         title="To-Do & Hobbies"
-        subtitle={`${openCount} open task(s) · ${data.hobbies.length} hobbies`}
+        subtitle={`${openCount} open task(s) · ${data.hobbies.length} hobbies · ${(data.lifeGoals ?? []).length} goals`}
       />
 
       {/* Section Switcher */}
@@ -196,6 +222,12 @@ export function TodoHobbyScreen() {
             onEditHobby={openEditHobby}
             onLogHobby={(h) => setLoggingHobby(h)}
           />
+        ) : section === 'goals' ? (
+          <GoalsBucketSection
+            data={data}
+            onAddGoal={(kind) => openNewGoal(kind)}
+            onEditGoal={openEditGoal}
+          />
         ) : (
           <FocusTimerSection data={data} />
         )}
@@ -205,10 +237,18 @@ export function TodoHobbyScreen() {
       {section !== 'focus' ? (
         <Pressable
           onPress={() =>
-            section === 'hobbies' ? openNewHobby() : openNewTask()
+            section === 'hobbies'
+              ? openNewHobby()
+              : section === 'goals'
+                ? openNewGoal()
+                : openNewTask()
           }
           accessibilityLabel={
-            section === 'hobbies' ? 'New Hobby' : 'New Task'
+            section === 'hobbies'
+              ? 'New Hobby'
+              : section === 'goals'
+                ? 'New Goal'
+                : 'New Task'
           }
           style={({ pressed }) => [
             styles.fab,
@@ -247,6 +287,16 @@ export function TodoHobbyScreen() {
         visible={Boolean(loggingHobby)}
         hobby={loggingHobby}
         onClose={() => setLoggingHobby(null)}
+      />
+
+      <LifeGoalModal
+        visible={goalModalOpen}
+        editingGoal={editingGoal}
+        defaultKind={defaultGoalKind}
+        onClose={() => {
+          setGoalModalOpen(false);
+          setEditingGoal(null);
+        }}
       />
     </SafeAreaView>
   );

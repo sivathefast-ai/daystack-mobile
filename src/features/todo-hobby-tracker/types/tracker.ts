@@ -162,6 +162,52 @@ export interface TodoHobbyPreferences {
   privacyMode: boolean;
 }
 
+export type LifeGoalKind = 'bucket_list' | 'lifetime_goal';
+
+export type LifeGoalCategory =
+  | 'Travel & Adventure'
+  | 'Career & Impact'
+  | 'Health & Fitness'
+  | 'Learning & Mastery'
+  | 'Finance & Freedom'
+  | 'Relationships'
+  | 'Creative'
+  | 'Personal';
+
+export type LifeGoalStatus = 'dreaming' | 'in_progress' | 'achieved';
+
+export type LifeGoalHorizon =
+  | 'this_year'
+  | '5_years'
+  | '10_years'
+  | 'someday';
+
+export interface LifeGoalMilestone {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface LifeGoalItem {
+  id: string;
+  title: string;
+  kind: LifeGoalKind;
+  category: LifeGoalCategory;
+  status: LifeGoalStatus;
+  horizon: LifeGoalHorizon;
+  color: BadgeColor;
+  why?: string;
+  targetYear?: number;
+  location?: string;
+  currentValue?: number;
+  targetValue?: number;
+  unitLabel?: string;
+  milestones: LifeGoalMilestone[];
+  achievedAt?: string;
+  reflection?: string;
+  createdAt: string;
+}
+
 export interface TodoHobbyStoreData {
   version: number;
   projects: TaskProject[];
@@ -169,8 +215,39 @@ export interface TodoHobbyStoreData {
   hobbies: HobbyProfile[];
   hobbySessions: HobbySessionLog[];
   focusHistory: FocusSessionRecord[];
+  lifeGoals?: LifeGoalItem[];
   preferences: TodoHobbyPreferences;
 }
+
+export const LIFE_GOAL_CATEGORIES: LifeGoalCategory[] = [
+  'Travel & Adventure',
+  'Health & Fitness',
+  'Career & Impact',
+  'Learning & Mastery',
+  'Finance & Freedom',
+  'Relationships',
+  'Creative',
+  'Personal',
+];
+
+export const LIFE_GOAL_HORIZON_META: Record<
+  LifeGoalHorizon,
+  { label: string }
+> = {
+  this_year: { label: 'This Year' },
+  '5_years': { label: 'Within 5 Years' },
+  '10_years': { label: 'Within 10 Years' },
+  someday: { label: 'Someday' },
+};
+
+export const LIFE_GOAL_STATUS_META: Record<
+  LifeGoalStatus,
+  { label: string; color: BadgeColor }
+> = {
+  dreaming: { label: 'Dreaming', color: 'indigo' },
+  in_progress: { label: 'In Progress', color: 'warning' },
+  achieved: { label: 'Achieved', color: 'success' },
+};
 
 export const PRIORITY_META: Record<
   TaskPriority,

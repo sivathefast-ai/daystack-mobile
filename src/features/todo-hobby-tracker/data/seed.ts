@@ -1,6 +1,7 @@
 import type {
   HobbyProfile,
   HobbySessionLog,
+  LifeGoalItem,
   TaskProject,
   TodoTask,
 } from '../types/tracker';
@@ -270,3 +271,58 @@ export function buildSampleHobbySessions(todayIso: string): HobbySessionLog[] {
     },
   ];
 }
+
+export const SEED_LIFE_GOALS: LifeGoalItem[] = [
+  {
+    id: 'goal-seed-aurora',
+    title: 'Watch the Northern Lights in Iceland',
+    kind: 'bucket_list',
+    category: 'Travel & Adventure',
+    status: 'dreaming',
+    horizon: '5_years',
+    color: 'indigo',
+    location: 'Reykjavik & Golden Circle, Iceland',
+    targetYear: 2028,
+    why: 'Experience aurora borealis under dark polar skies in winter.',
+    milestones: [
+      { id: 'lgm-1', title: 'Save dedicated travel fund', completed: true },
+      { id: 'lgm-2', title: 'Research winter cabin & flights', completed: false },
+      { id: 'lgm-3', title: 'Book trip & pack cold-weather gear', completed: false },
+    ],
+    createdAt: SEED_ISO,
+  },
+  {
+    id: 'goal-seed-halfmarathon',
+    title: 'Run a Half Marathon Under 2 Hours',
+    kind: 'lifetime_goal',
+    category: 'Health & Fitness',
+    status: 'in_progress',
+    horizon: 'this_year',
+    color: 'success',
+    currentValue: 12,
+    targetValue: 21.1,
+    unitLabel: 'km',
+    why: 'Build lifelong cardiovascular endurance and race-day discipline.',
+    milestones: [
+      { id: 'lgm-4', title: 'Hit consistent 10 km long runs', completed: true },
+      { id: 'lgm-5', title: 'Complete 16 km tempo test', completed: false },
+      { id: 'lgm-6', title: 'Register & cross official finish line', completed: false },
+    ],
+    createdAt: SEED_ISO,
+  },
+  {
+    id: 'goal-seed-countries',
+    title: 'Explore 15 Countries Across 3 Continents',
+    kind: 'bucket_list',
+    category: 'Travel & Adventure',
+    status: 'in_progress',
+    horizon: '10_years',
+    color: 'warning',
+    currentValue: 3,
+    targetValue: 15,
+    unitLabel: 'countries',
+    why: 'Broaden perspective through food, architecture, and local culture.',
+    milestones: [],
+    createdAt: SEED_ISO,
+  },
+];

@@ -13,6 +13,7 @@ import {
   buildSampleHobbySessions,
   buildStarterTasks,
   SEED_HOBBIES,
+  SEED_LIFE_GOALS,
   SEED_PROJECTS,
 } from '../data/seed';
 import {
@@ -21,6 +22,7 @@ import {
   type HobbyProfile,
   type HobbyProjectMilestone,
   type HobbySessionLog,
+  type LifeGoalItem,
   type TaskProject,
   type TaskStatus,
   type TodoHobbyPreferences,
@@ -57,6 +59,10 @@ function createDefaultStoreData(seedDate = '2026-01-01'): TodoHobbyStoreData {
     })),
     hobbySessions: [],
     focusHistory: [],
+    lifeGoals: SEED_LIFE_GOALS.map((g) => ({
+      ...g,
+      milestones: g.milestones.map((m) => ({ ...m })),
+    })),
     preferences: { ...DEFAULT_TODO_HOBBY_PREFERENCES },
   };
 }
@@ -83,6 +89,9 @@ function mergeWithDefaults(raw: unknown): TodoHobbyStoreData {
     focusHistory: Array.isArray(rec.focusHistory)
       ? (rec.focusHistory as FocusSessionRecord[])
       : [],
+    lifeGoals: Array.isArray(rec.lifeGoals)
+      ? (rec.lifeGoals as LifeGoalItem[])
+      : defaults.lifeGoals,
     preferences: {
       ...DEFAULT_TODO_HOBBY_PREFERENCES,
       ...(rec.preferences ?? {}),
@@ -345,6 +354,7 @@ export function resetTodoHobbyData(
     hobbies: [],
     hobbySessions: [],
     focusHistory: [],
+    lifeGoals: [],
     preferences: { ...DEFAULT_TODO_HOBBY_PREFERENCES },
   });
 }
@@ -798,4 +808,115 @@ export function recordFocusSession(input: {
     focusHistory: [record, ...clientData.focusHistory],
   });
   return record;
+}
+
+// ============================================================================
+// Bucket List & Lifetime Goals
+// ============================================================================
+
+export function addLifeGoal(
+  input: Omit<LifeGoalItem, 'id' | 'createdAt'>
+): LifeGoalItem {
+  const created: LifeGoalItem = {
+    ...input,
+    id: createTodoId('goal'),
+    achievedAt:
+      input.status === 'achieved'
+        ? input.achievedAt || new Date().toISOString()
+        : undefined,
+    createdAt: new Date().toISOString(),
+  };
+  void persistState({
+    ...clientData,
+    lifeGoals: [created, ...(clientData.lifeGoals ?? [])],
+  });
+  return created;
+}
+
+export function updateLifeGoal(
+  goalId: string,
+  patch: Partial<Omit<LifeGoalItem, 'id' | 'createdAt'>>
+) {
+  void persistState({
+    ...clientData,
+    lifeGoals: (clientData.lifeGoals ?? []).map((g) => {
+      if (g.id !== goalId) return g;
+      const nextStatus = patch.status ?? g.status;
+      return {
+        ...g,
+        ...patch,
+        achievedAt:
+          nextStatus === 'achieved'
+            ? patch.achievedAt ?? g.achievedAt ?? new Date().toISOString()
+            : undefined,
+      };
+    }),
+  });
+}
+
+export function deleteLifeGoal(goalId: string) {
+  void persistState({
+    ...clientData,
+    lifeGoals: (clientData.lifeGoals ?? []).filter((g) => g.id !== goalId),
+  });
+}
+
+export function toggleLifeGoalAchieved(goalId: string) {
+  void persistState({
+    ...clientData,
+    lifeGoals: (clientData.lifeGoals ?? []).map((g) => {
+      if (g.id !== goalId) return g;
+      const achieving = g.status !== 'achieved';
+      return {
+        ...g,
+        status: achieving ? 'achieved' : 'in_progress',
+        achievedAt: achieving ? new Date().toISOString() : undefined,
+      };
+    }),
+  });
+}
+
+export function toggleLifeGoalMilestone(goalId: string, milestoneId: string) {
+  void persistState({
+    ...clientData,
+    lifeGoals: (clientData.lifeGoals ?? []).map((g) => {
+      if (g.id !== goalId) return g;
+      const milestones = g.milestones.map((m) =>
+        m.id === milestoneId ? { ...m, completed: !m.completed } : m
+      );
+      return {
+        ...g,
+        milestones,
+        status:
+          g.status === 'dreaming' && milestones.some((m) => m.completed)
+            ? 'in_progress'
+            : g.status,
+      };
+    }),
+  });
+}
+
+export function adjustLifeGoalProgress(goalId: string, delta: number) {
+  void persistState({
+    ...clientData,
+    lifeGoals: (clientData.lifeGoals ?? []).map((g) => {
+      if (g.id !== goalId) return g;
+      const current = g.currentValue ?? 0;
+      const next = Math.max(0, Math.round((current + delta) * 10) / 10);
+      const reachedTarget =
+        g.targetValue !== undefined && g.targetValue > 0 && next >= g.targetValue;
+      return {
+        ...g,
+        currentValue: next,
+        status: reachedTarget
+          ? 'achieved'
+          : next > 0 && g.status === 'dreaming'
+            ? 'in_progress'
+            : g.status,
+        achievedAt: reachedTarget
+          ? g.achievedAt ?? new Date().toISOString()
+          : g.achievedAt,
+      };
+    }),
+  });
 }
