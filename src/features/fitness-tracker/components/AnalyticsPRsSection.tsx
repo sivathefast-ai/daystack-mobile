@@ -20,6 +20,7 @@ import {
   computeMuscleGroupWeeklySets,
   computeWeeklyTrendSeries,
   formatDurationVerbose,
+  formatPrValueWithUnit,
   formatVolume,
   isDateInAnalyticsRange,
   PR_KIND_LABELS,
@@ -319,7 +320,7 @@ export function AnalyticsPRsSection({ data }: { data: FitnessStoreData }) {
                   </Text>
                 </View>
                 <Badge
-                  label={`${pr.value} ${pr.unitLabel}`}
+                  label={formatPrValueWithUnit(pr.value, pr.kind, pr.unitLabel)}
                   color="warning"
                   size="sm"
                 />

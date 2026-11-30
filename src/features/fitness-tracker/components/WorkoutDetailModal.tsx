@@ -32,8 +32,10 @@ import type {
 } from '../types/fitness';
 import {
   formatDurationVerbose,
+  formatPrValueWithUnit,
   formatPreviousSetSummary,
   formatVolume,
+  PR_KIND_LABELS,
   toLocalDateKey,
 } from '../utils/fitness';
 import { DecimalNumberInput } from './DecimalNumberInput';
@@ -394,7 +396,15 @@ export function WorkoutDetailModal({
                       { color: theme.utility.warning.text },
                     ]}
                   >
-                    {pr.exerciseName}: {pr.value} {pr.unitLabel}
+                    {pr.exerciseName} · {PR_KIND_LABELS[pr.kind]}:{' '}
+                    {formatPrValueWithUnit(pr.value, pr.kind, pr.unitLabel)}
+                    {pr.previousBest
+                      ? ` (prev ${formatPrValueWithUnit(
+                          pr.previousBest,
+                          pr.kind,
+                          pr.unitLabel
+                        )})`
+                      : ''}
                   </Text>
                 ))}
               </View>

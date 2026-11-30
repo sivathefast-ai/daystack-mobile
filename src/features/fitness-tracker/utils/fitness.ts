@@ -203,6 +203,14 @@ export function detectWorkoutPRs(
 ): WorkoutPRRecord[] {
   const prs: WorkoutPRRecord[] = [];
   const seenExercise = new Set<string>();
+  const achievedMs = new Date(achievedAt).getTime();
+  const priorWorkouts = Number.isFinite(achievedMs)
+    ? previousWorkouts.filter((w) => {
+        if (w.id === workoutId) return false;
+        const t = new Date(w.completedAt ?? w.startedAt).getTime();
+        return Number.isFinite(t) && t < achievedMs;
+      })
+    : previousWorkouts.filter((w) => w.id !== workoutId);
 
   for (const log of exercisesLogs) {
     if (seenExercise.has(log.exerciseId)) continue;
@@ -212,7 +220,7 @@ export function detectWorkoutPRs(
     if (!exercise) continue;
     const trackingType = exercise.trackingType;
     const hist = getExerciseHistoricalBests(
-      previousWorkouts,
+      priorWorkouts,
       log.exerciseId,
       trackingType
     );
@@ -900,6 +908,17 @@ export const PR_KIND_LABELS: Record<PRKind, string> = {
   longest_duration: 'Longest Duration',
   longest_distance: 'Longest Distance',
 };
+
+export function formatPrValueWithUnit(
+  value: number,
+  kind: PRKind,
+  unitLabel: string
+): string {
+  const isVol =
+    kind === 'best_set_volume' || kind === 'best_session_volume';
+  const unit = isVol && !unitLabel.includes('vol') ? `${unitLabel} vol` : unitLabel;
+  return `${value} ${unit}`;
+}
 
 export interface GeneratedWarmupSet {
   weight: number;

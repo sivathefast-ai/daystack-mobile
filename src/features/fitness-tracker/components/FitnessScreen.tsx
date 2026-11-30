@@ -36,6 +36,7 @@ import type {
 } from '../types/fitness';
 import {
   formatDurationVerbose,
+  formatPrValueWithUnit,
   formatVolume,
   PR_KIND_LABELS,
 } from '../utils/fitness';
@@ -416,9 +417,13 @@ export function FitnessScreen() {
                       ]}
                     >
                       {pr.exerciseName} · {PR_KIND_LABELS[pr.kind]}:{' '}
-                      {pr.value} {pr.unitLabel}
+                      {formatPrValueWithUnit(pr.value, pr.kind, pr.unitLabel)}
                       {pr.previousBest
-                        ? ` (prev ${pr.previousBest} ${pr.unitLabel})`
+                        ? ` (prev ${formatPrValueWithUnit(
+                            pr.previousBest,
+                            pr.kind,
+                            pr.unitLabel
+                          )})`
                         : ''}
                     </Text>
                   ))}
