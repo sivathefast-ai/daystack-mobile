@@ -37,6 +37,8 @@ import {
   type Exercise,
   type FitnessStoreData,
   type SetType,
+  type WorkoutPRRecord,
+  type WorkoutSession,
 } from '../types/fitness';
 import {
   computeWorkoutMetrics,
@@ -50,16 +52,20 @@ import { ExercisePickerModal } from './ExercisePickerModal';
 interface ActiveWorkoutModalProps {
   visible: boolean;
   data: FitnessStoreData;
-  onFinishedSummary?: (summary: string) => void;
+  onFinishedResult?: (result: {
+    savedSession: WorkoutSession;
+    prs: WorkoutPRRecord[];
+  }) => void;
   onClose: () => void;
 }
 
 const SET_TYPES: SetType[] = ['normal', 'warmup', 'drop', 'failure'];
+const REST_PRESETS = [60, 90, 120, 180];
 
 export function ActiveWorkoutModal({
   visible,
   data,
-  onFinishedSummary,
+  onFinishedResult,
   onClose,
 }: ActiveWorkoutModalProps) {
   const { theme } = useDaystackTheme();
@@ -154,6 +160,7 @@ export function ActiveWorkoutModal({
       reps: number | undefined;
       durationSec: number | undefined;
       distance: number | undefined;
+      rpe: number | undefined;
     }>
   ) => {
     updateActiveWorkout((cur) => ({
@@ -200,11 +207,7 @@ export function ActiveWorkoutModal({
     const completeAction = (updateBaseRoutine: boolean) => {
       const res = finishActiveWorkout({ updateBaseRoutine });
       if (!res) return;
-      const prNote =
-        res.prs.length > 0 ? ` · ${res.prs.length} new PR(s)!` : '';
-      onFinishedSummary?.(
-        `Saved "${res.savedSession.name}" (${res.savedSession.completedSetsCount} sets, ${formatVolume(res.savedSession.totalVolume, data.preferences.weightUnit)})${prNote}`
-      );
+      onFinishedResult?.(res);
       onClose();
     };
 
@@ -410,14 +413,30 @@ export function ActiveWorkoutModal({
                         >
                           {ex?.name ?? 'Exercise'}
                         </Text>
-                        <Text
-                          style={[
-                            styles.tinyText,
-                            { color: theme.textTertiary },
-                          ]}
+                        <Pressable
+                          onPress={() => {
+                            const idx = REST_PRESETS.indexOf(exLog.restSeconds);
+                            const nextRest =
+                              REST_PRESETS[(idx + 1) % REST_PRESETS.length];
+                            updateActiveWorkout((cur) => ({
+                              ...cur,
+                              exercises: cur.exercises.map((item) =>
+                                item.id === exLog.id
+                                  ? { ...item, restSeconds: nextRest }
+                                  : item
+                              ),
+                            }));
+                          }}
                         >
-                          {ex?.primaryMuscle} · Rest {exLog.restSeconds}s
-                        </Text>
+                          <Text
+                            style={[
+                              styles.tinyText,
+                              { color: theme.fgBrandPrimary },
+                            ]}
+                          >
+                            {ex?.primaryMuscle} · Rest {exLog.restSeconds}s (tap to cycle)
+                          </Text>
+                        </Pressable>
                       </View>
                       <Pressable
                         onPress={() =>
@@ -611,6 +630,29 @@ export function ActiveWorkoutModal({
                                     },
                                   ]}
                                 />
+                                {data.preferences.showRpeColumn ? (
+                                  <TextInput
+                                    keyboardType="decimal-pad"
+                                    placeholder="RPE"
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={
+                                      s.rpe !== undefined ? String(s.rpe) : ''
+                                    }
+                                    onChangeText={(v) =>
+                                      updateSetField(exLog.id, s.id, {
+                                        rpe: v ? Number(v) : undefined,
+                                      })
+                                    }
+                                    style={[
+                                      styles.rpeInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                ) : null}
                               </>
                             )}
 
@@ -803,13 +845,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   numInput: {
-    width: 60,
+    width: 58,
     borderWidth: 1,
     borderRadius: Radius.md,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     fontSize: 14,
     fontWeight: '700',
+    textAlign: 'center',
+  },
+  rpeInput: {
+    width: 44,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    fontSize: 12,
+    fontWeight: '600',
     textAlign: 'center',
   },
   prevText: {

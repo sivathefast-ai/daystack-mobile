@@ -1,8 +1,8 @@
 import {
-  Activity,
   Calculator,
   HeartPulse,
   Plus,
+  Ruler,
   Scale,
   Trash2,
 } from 'lucide-react-native';
@@ -17,48 +17,51 @@ import { formatLocalDate, getTodayIsoDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Radius, Space } from '@/theme/tokens';
 import {
-  addCardioLog,
+  addBodyMeasurement,
+  deleteBodyMeasurement,
   deleteBodyWeight,
-  deleteCardioLog,
+  deleteReadinessLog,
   upsertBodyWeight,
   upsertReadinessLog,
 } from '../storage/store';
-import type { CardioActivityType, FitnessStoreData } from '../types/fitness';
+import type { FitnessStoreData } from '../types/fitness';
 import {
   calculateEstimated1RM,
   calculatePlatesPerSide,
-  formatDurationVerbose,
+  generateWarmupSets,
 } from '../utils/fitness';
-
-const CARDIO_ACTIVITIES: CardioActivityType[] = [
-  'Running',
-  'Cycling',
-  'Walking',
-  'Rowing',
-  'HIIT',
-  'Swimming',
-];
 
 export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
   const { theme } = useDaystackTheme();
   const today = getTodayIsoDate();
-  const { weightUnit, distanceUnit } = data.preferences;
+  const { weightUnit, measurementUnit } = data.preferences;
 
   const [bwRaw, setBwRaw] = useState(
     data.bodyWeights[0] ? String(data.bodyWeights[0].weight) : ''
   );
 
-  const [cardioAct, setCardioAct] = useState<CardioActivityType>('Running');
-  const [cardioMins, setCardioMins] = useState('25');
-  const [cardioDist, setCardioDist] = useState('');
+  // Body Measurements
+  const [bfRaw, setBfRaw] = useState('');
+  const [chestRaw, setChestRaw] = useState('');
+  const [waistRaw, setWaistRaw] = useState('');
+  const [armRaw, setArmRaw] = useState('');
+  const [thighRaw, setThighRaw] = useState('');
 
+  // Readiness
   const todayReady = data.readinessLogs.find((r) => r.date === today);
   const [sleepRaw, setSleepRaw] = useState(
     todayReady?.sleepHours ? String(todayReady.sleepHours) : '7.5'
   );
+  const [stepsRaw, setStepsRaw] = useState(
+    todayReady?.steps ? String(todayReady.steps) : ''
+  );
+  const [waterRaw, setWaterRaw] = useState(
+    todayReady?.waterLiters ? String(todayReady.waterLiters) : ''
+  );
   const [energy, setEnergy] = useState(todayReady?.energyRating ?? 4);
   const [soreness, setSoreness] = useState(todayReady?.sorenessRating ?? 2);
 
+  // Strength Calculators
   const [rmWeight, setRmWeight] = useState('80');
   const [rmReps, setRmReps] = useState('6');
   const [plateTarget, setPlateTarget] = useState('100');
@@ -68,11 +71,12 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
     [rmWeight, rmReps]
   );
 
+  const barWeight =
+    weightUnit === 'kg'
+      ? data.preferences.barbellWeightKg
+      : data.preferences.barbellWeightLbs;
+
   const plateBreakdown = useMemo(() => {
-    const barWeight =
-      weightUnit === 'kg'
-        ? data.preferences.barbellWeightKg
-        : data.preferences.barbellWeightLbs;
     const avail =
       weightUnit === 'kg'
         ? data.preferences.availablePlatesKg
@@ -82,7 +86,17 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
       barWeight,
       avail
     );
-  }, [plateTarget, weightUnit, data.preferences]);
+  }, [plateTarget, barWeight, weightUnit, data.preferences]);
+
+  const warmups = useMemo(
+    () =>
+      generateWarmupSets(
+        Number(plateTarget) || barWeight,
+        barWeight,
+        weightUnit === 'kg' ? 2.5 : 5
+      ),
+    [plateTarget, barWeight, weightUnit]
+  );
 
   const saveWeight = () => {
     const num = Number(bwRaw);
@@ -90,24 +104,41 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
     upsertBodyWeight(today, num);
   };
 
-  const saveCardio = () => {
-    const mins = Math.max(1, Number(cardioMins) || 20);
-    const distNum = Number(cardioDist);
-    addCardioLog({
-      activity: cardioAct,
+  const saveMeasurement = () => {
+    const parseOpt = (raw: string) => {
+      const n = Number(raw);
+      return raw.trim() && Number.isFinite(n) && n > 0 ? n : undefined;
+    };
+    const bodyFatPct = parseOpt(bfRaw);
+    const chest = parseOpt(chestRaw);
+    const waist = parseOpt(waistRaw);
+    const leftArm = parseOpt(armRaw);
+    const thighs = parseOpt(thighRaw);
+    if (!bodyFatPct && !chest && !waist && !leftArm && !thighs) return;
+
+    addBodyMeasurement({
       date: today,
-      durationSec: Math.round(mins * 60),
-      distance:
-        Number.isFinite(distNum) && distNum > 0 ? distNum : undefined,
-      intensity: 'Moderate',
+      bodyFatPct,
+      chest,
+      waist,
+      leftArm,
+      thighs,
     });
-    setCardioDist('');
+    setBfRaw('');
+    setChestRaw('');
+    setWaistRaw('');
+    setArmRaw('');
+    setThighRaw('');
   };
 
   const saveReadiness = () => {
+    const st = Number(stepsRaw);
+    const wt = Number(waterRaw);
     upsertReadinessLog({
       date: today,
       sleepHours: Math.max(0, Number(sleepRaw) || 7),
+      steps: Number.isFinite(st) && st > 0 ? Math.round(st) : undefined,
+      waterLiters: Number.isFinite(wt) && wt > 0 ? wt : undefined,
       energyRating: energy,
       sorenessRating: soreness,
     });
@@ -134,7 +165,7 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
           </View>
           <Button label="Log" size="sm" hierarchy="primary" onPress={saveWeight} />
         </View>
-        {data.bodyWeights.slice(0, 4).map((bw) => (
+        {data.bodyWeights.slice(0, 5).map((bw) => (
           <View
             key={bw.id}
             style={[
@@ -158,100 +189,105 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
         ))}
       </Card>
 
-      {/* Cardio Logger */}
+      {/* Body Measurements */}
       <Card style={styles.card}>
         <View style={styles.rowHeader}>
-          <Activity size={17} color={theme.utility.success.text} />
+          <Ruler size={17} color={theme.utility.blue.text} />
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-            Cardio Log
+            Body Measurements ({measurementUnit})
           </Text>
-        </View>
-        <View style={styles.wrapRow}>
-          {CARDIO_ACTIVITIES.map((act) => {
-            const active = cardioAct === act;
-            return (
-              <Pressable
-                key={act}
-                onPress={() => setCardioAct(act)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: active
-                      ? theme.utility.brand.bg
-                      : theme.bgSecondary,
-                    borderColor: active
-                      ? theme.utility.brand.border
-                      : theme.borderSecondary,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    {
-                      color: active
-                        ? theme.utility.brand.text
-                        : theme.textSecondary,
-                    },
-                  ]}
-                >
-                  {act}
-                </Text>
-              </Pressable>
-            );
-          })}
         </View>
         <View style={styles.rowGap}>
           <View style={{ flex: 1 }}>
             <Input
-              label="Minutes"
-              keyboardType="number-pad"
-              value={cardioMins}
-              onChangeText={setCardioMins}
+              label="Body Fat %"
+              keyboardType="decimal-pad"
+              placeholder="15.0"
+              value={bfRaw}
+              onChangeText={setBfRaw}
             />
           </View>
           <View style={{ flex: 1 }}>
             <Input
-              label={`Distance (${distanceUnit})`}
+              label={`Waist (${measurementUnit})`}
               keyboardType="decimal-pad"
-              placeholder="Optional"
-              value={cardioDist}
-              onChangeText={setCardioDist}
+              placeholder="80"
+              value={waistRaw}
+              onChangeText={setWaistRaw}
+            />
+          </View>
+        </View>
+        <View style={styles.rowGap}>
+          <View style={{ flex: 1 }}>
+            <Input
+              label={`Chest (${measurementUnit})`}
+              keyboardType="decimal-pad"
+              placeholder="100"
+              value={chestRaw}
+              onChangeText={setChestRaw}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label={`Arms (${measurementUnit})`}
+              keyboardType="decimal-pad"
+              placeholder="37"
+              value={armRaw}
+              onChangeText={setArmRaw}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label={`Thighs (${measurementUnit})`}
+              keyboardType="decimal-pad"
+              placeholder="58"
+              value={thighRaw}
+              onChangeText={setThighRaw}
             />
           </View>
         </View>
         <Button
-          label="Add Cardio Session"
+          label="Save Measurements"
           size="sm"
           hierarchy="secondary-color"
-          onPress={saveCardio}
+          onPress={saveMeasurement}
           iconLeading={<Plus size={14} color={theme.utility.brand.text} />}
         />
-        {data.cardioLogs.slice(0, 4).map((c) => (
-          <View
-            key={c.id}
-            style={[
-              styles.listRow,
-              {
-                backgroundColor: theme.bgSecondary,
-                borderColor: theme.borderSecondary,
-              },
-            ]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.itemText, { color: theme.textPrimary }]}>
-                {c.activity} · {formatDurationVerbose(c.durationSec)}
-                {c.distance ? ` · ${c.distance} ${distanceUnit}` : ''}
-              </Text>
-              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                {formatLocalDate(c.date)}
-              </Text>
+        {data.bodyMeasurements.slice(0, 4).map((m) => {
+          const summary = [
+            m.bodyFatPct ? `${m.bodyFatPct}% BF` : null,
+            m.waist ? `Waist ${m.waist}` : null,
+            m.chest ? `Chest ${m.chest}` : null,
+            m.leftArm ? `Arm ${m.leftArm}` : null,
+            m.thighs ? `Thigh ${m.thighs}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <View
+              key={m.id}
+              style={[
+                styles.listRow,
+                {
+                  backgroundColor: theme.bgSecondary,
+                  borderColor: theme.borderSecondary,
+                },
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.itemText, { color: theme.textPrimary }]}>
+                  {formatLocalDate(m.date)}
+                </Text>
+                <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                  {summary || 'Logged'}
+                </Text>
+              </View>
+              <Pressable onPress={() => deleteBodyMeasurement(m.id)} hitSlop={8}>
+                <Trash2 size={14} color={theme.textQuaternary} />
+              </Pressable>
             </View>
-            <Pressable onPress={() => deleteCardioLog(c.id)} hitSlop={8}>
-              <Trash2 size={14} color={theme.textQuaternary} />
-            </Pressable>
-          </View>
-        ))}
+          );
+        })}
       </Card>
 
       {/* Readiness Check-In */}
@@ -259,17 +295,40 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
         <View style={styles.rowHeader}>
           <HeartPulse size={17} color={theme.utility.error.text} />
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-            Today’s Recovery & Readiness
+            Daily Readiness & Wellness
           </Text>
         </View>
-        <Input
-          label="Sleep Hours"
-          keyboardType="decimal-pad"
-          value={sleepRaw}
-          onChangeText={setSleepRaw}
-        />
+        <View style={styles.rowGap}>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Sleep (hrs)"
+              keyboardType="decimal-pad"
+              value={sleepRaw}
+              onChangeText={setSleepRaw}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Steps"
+              keyboardType="number-pad"
+              placeholder="8000"
+              value={stepsRaw}
+              onChangeText={setStepsRaw}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Water (L)"
+              keyboardType="decimal-pad"
+              placeholder="2.5"
+              value={waterRaw}
+              onChangeText={setWaterRaw}
+            />
+          </View>
+        </View>
+
         <Text style={[styles.tinyText, { color: theme.textSecondary }]}>
-          Energy Level ({energy}/5)
+          Energy ({energy}/5)
         </Text>
         <View style={styles.rowGap}>
           {[1, 2, 3, 4, 5].map((n) => (
@@ -302,6 +361,7 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
             </Pressable>
           ))}
         </View>
+
         <Text style={[styles.tinyText, { color: theme.textSecondary }]}>
           Soreness ({soreness}/5)
         </Text>
@@ -342,14 +402,41 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
           hierarchy="primary"
           onPress={saveReadiness}
         />
+
+        {data.readinessLogs.slice(0, 3).map((r) => (
+          <View
+            key={r.id}
+            style={[
+              styles.listRow,
+              {
+                backgroundColor: theme.bgSecondary,
+                borderColor: theme.borderSecondary,
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.itemText, { color: theme.textPrimary }]}>
+                {formatLocalDate(r.date)} · {r.sleepHours ?? 0}h sleep
+              </Text>
+              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                Energy {r.energyRating ?? '—'}/5 · Soreness {r.sorenessRating ?? '—'}/5
+                {r.steps ? ` · ${r.steps.toLocaleString()} steps` : ''}
+                {r.waterLiters ? ` · ${r.waterLiters}L` : ''}
+              </Text>
+            </View>
+            <Pressable onPress={() => deleteReadinessLog(r.id)} hitSlop={8}>
+              <Trash2 size={14} color={theme.textQuaternary} />
+            </Pressable>
+          </View>
+        ))}
       </Card>
 
-      {/* 1RM & Plate Calculator */}
+      {/* 1RM, Warm-Up Generator & Plate Calculator */}
       <Card style={styles.card}>
         <View style={styles.rowHeader}>
           <Calculator size={17} color={theme.fgBrandPrimary} />
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-            1RM & Barbell Plate Calculator
+            1RM, Warm-Up & Plate Calculator
           </Text>
         </View>
         <View style={styles.rowGap}>
@@ -390,6 +477,20 @@ export function BodyToolsSection({ data }: { data: FitnessStoreData }) {
                 .map((p) => `${p.countPerSide} × ${p.plateWeight}${weightUnit}`)
                 .join(' + ')}
         </Text>
+
+        <Text style={[styles.tinyText, { color: theme.textSecondary, fontWeight: '600' }]}>
+          Warm-Up Ramp:
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {warmups.map((w, i) => (
+            <Badge
+              key={i}
+              label={`${w.pctLabel}: ${w.weight}${weightUnit} × ${w.reps}`}
+              color="gray"
+              size="sm"
+            />
+          ))}
+        </View>
       </Card>
     </View>
   );
@@ -415,21 +516,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.sm,
-  },
-  wrapRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  chip: {
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    paddingHorizontal: Space.md,
-    paddingVertical: 6,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   listRow: {
     flexDirection: 'row',

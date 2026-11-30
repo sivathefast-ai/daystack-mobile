@@ -798,6 +798,31 @@ export default function SettingsScreen() {
             })}
           </View>
 
+          <View style={styles.switchRow}>
+            <Pressable
+              onPress={() => {
+                const next = !fitData.preferences.showRpeColumn;
+                updateFitnessPreferences({ showRpeColumn: next });
+              }}
+              style={{ flex: 1 }}
+            >
+              <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                Show RPE Column
+              </Text>
+              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                Track Rate of Perceived Exertion during workouts
+              </Text>
+            </Pressable>
+            <Switch
+              value={fitData.preferences.showRpeColumn}
+              trackColor={{ false: theme.borderPrimary, true: Palette.brand[600] }}
+              thumbColor={Palette.white}
+              onValueChange={(nextVal) => {
+                updateFitnessPreferences({ showRpeColumn: nextVal });
+              }}
+            />
+          </View>
+
           <Button
             label="Reset Fitness Data"
             hierarchy="secondary-gray"

@@ -1,32 +1,63 @@
 import {
   Activity,
+  Award,
+  BarChart3,
   Dumbbell,
+  Flame,
   ListChecks,
   Play,
   Plus,
   Search,
+  ShieldCheck,
+  Trophy,
 } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
+import { startEmptyWorkout, useFitnessState } from '../storage/store';
+import type {
+  WorkoutPRRecord,
+  WorkoutRoutine,
+  WorkoutSession,
+} from '../types/fitness';
 import {
-  startEmptyWorkout,
-  useFitnessState,
-} from '../storage/store';
-import type { WorkoutRoutine, WorkoutSession } from '../types/fitness';
+  formatDurationVerbose,
+  formatVolume,
+  PR_KIND_LABELS,
+} from '../utils/fitness';
 import { ActiveWorkoutModal } from './ActiveWorkoutModal';
+import { AnalyticsPRsSection } from './AnalyticsPRsSection';
 import { BodyToolsSection } from './BodyToolsSection';
+import { CardioHiitSection } from './CardioHiitSection';
 import { ExercisesSection } from './ExercisesSection';
+import { MuscleRecoverySection } from './MuscleRecoverySection';
 import { RoutineModal } from './RoutineModal';
 import { RoutinesSection } from './RoutinesSection';
 import { TrainSection } from './TrainSection';
 import { WorkoutDetailModal } from './WorkoutDetailModal';
 
-export type FitnessSectionTab = 'train' | 'routines' | 'exercises' | 'tools';
+export type FitnessSectionTab =
+  | 'train'
+  | 'routines'
+  | 'recovery'
+  | 'analytics'
+  | 'exercises'
+  | 'cardio'
+  | 'tools';
 
 const TABS: {
   id: FitnessSectionTab;
@@ -35,7 +66,10 @@ const TABS: {
 }[] = [
   { id: 'train', label: 'Train', icon: Dumbbell },
   { id: 'routines', label: 'Routines', icon: ListChecks },
+  { id: 'recovery', label: 'Recovery', icon: ShieldCheck },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'exercises', label: 'Exercises', icon: Search },
+  { id: 'cardio', label: 'HIIT & Cardio', icon: Flame },
   { id: 'tools', label: 'Body & Tools', icon: Activity },
 ];
 
@@ -51,6 +85,10 @@ export function FitnessScreen() {
   );
   const [selectedWorkout, setSelectedWorkout] =
     useState<WorkoutSession | null>(null);
+  const [savedSummary, setSavedSummary] = useState<{
+    savedSession: WorkoutSession;
+    prs: WorkoutPRRecord[];
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   return (
@@ -188,8 +226,14 @@ export function FitnessScreen() {
             }}
             onWorkoutStarted={() => setActiveModalOpen(true)}
           />
+        ) : tab === 'recovery' ? (
+          <MuscleRecoverySection data={data} />
+        ) : tab === 'analytics' ? (
+          <AnalyticsPRsSection data={data} />
         ) : tab === 'exercises' ? (
           <ExercisesSection data={data} />
+        ) : tab === 'cardio' ? (
+          <CardioHiitSection data={data} />
         ) : (
           <BodyToolsSection data={data} />
         )}
@@ -224,7 +268,7 @@ export function FitnessScreen() {
       <ActiveWorkoutModal
         visible={activeModalOpen}
         data={data}
-        onFinishedSummary={(msg) => setToastMsg(msg)}
+        onFinishedResult={(res) => setSavedSummary(res)}
         onClose={() => setActiveModalOpen(false)}
       />
 
@@ -245,8 +289,145 @@ export function FitnessScreen() {
         weightUnit={data.preferences.weightUnit}
         distanceUnit={data.preferences.distanceUnit}
         onRepeatStarted={() => setActiveModalOpen(true)}
+        onSavedAsRoutine={(rName) =>
+          setToastMsg(`Saved "${rName}" to Routines.`)
+        }
         onClose={() => setSelectedWorkout(null)}
       />
+
+      {/* Post-Workout Summary & PR Celebration Modal */}
+      <Modal
+        visible={Boolean(savedSummary)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSavedSummary(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setSavedSummary(null)}
+          />
+          {savedSummary ? (
+            <Card style={styles.summaryCard} padding="lg">
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Award size={24} color={theme.fgBrandPrimary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.summaryTitle, { color: theme.textPrimary }]}>
+                    Workout Saved!
+                  </Text>
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    {savedSummary.savedSession.name}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.summaryMetrics}>
+                <View
+                  style={[
+                    styles.summaryBox,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    Duration
+                  </Text>
+                  <Text style={[styles.summaryVal, { color: theme.textPrimary }]}>
+                    {formatDurationVerbose(
+                      savedSummary.savedSession.durationSec
+                    )}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.summaryBox,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    Volume
+                  </Text>
+                  <Text style={[styles.summaryVal, { color: theme.textPrimary }]}>
+                    {formatVolume(
+                      savedSummary.savedSession.totalVolume,
+                      data.preferences.weightUnit
+                    )}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.summaryBox,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    Sets
+                  </Text>
+                  <Text style={[styles.summaryVal, { color: theme.textPrimary }]}>
+                    {savedSummary.savedSession.completedSetsCount}
+                  </Text>
+                </View>
+              </View>
+
+              {savedSummary.prs.length > 0 ? (
+                <View
+                  style={[
+                    styles.prBanner,
+                    {
+                      backgroundColor: theme.utility.warning.bg,
+                      borderColor: theme.utility.warning.border,
+                    },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Trophy size={15} color={theme.utility.warning.text} />
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: '700',
+                        color: theme.utility.warning.text,
+                      }}
+                    >
+                      {savedSummary.prs.length} New Personal Record(s)!
+                    </Text>
+                  </View>
+                  {savedSummary.prs.map((pr) => (
+                    <Text
+                      key={pr.id}
+                      style={[
+                        styles.tinyText,
+                        { color: theme.utility.warning.text },
+                      ]}
+                    >
+                      {pr.exerciseName} · {PR_KIND_LABELS[pr.kind]}:{' '}
+                      {pr.value} {pr.unitLabel}
+                      {pr.previousBest
+                        ? ` (prev ${pr.previousBest} ${pr.unitLabel})`
+                        : ''}
+                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <Badge label="Great session! Keep building consistency." color="success" size="sm" />
+              )}
+
+              <Button
+                label="Done"
+                hierarchy="primary"
+                onPress={() => setSavedSummary(null)}
+              />
+            </Card>
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -305,5 +486,42 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(12, 17, 29, 0.55)',
+    justifyContent: 'center',
+    padding: Space.xl,
+  },
+  summaryCard: {
+    gap: Space.lg,
+  },
+  summaryTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  summaryMetrics: {
+    flexDirection: 'row',
+    gap: Space.sm,
+  },
+  summaryBox: {
+    flex: 1,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Space.md,
+    gap: 2,
+  },
+  summaryVal: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  prBanner: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Space.md,
+    gap: 4,
+  },
+  tinyText: {
+    fontSize: 12,
   },
 });

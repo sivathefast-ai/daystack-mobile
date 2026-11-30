@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_FITNESS_PREFERENCES,
   type ActiveWorkoutState,
+  type BodyMeasurementEntry,
   type BodyWeightEntry,
   type CardioLog,
   type DailyReadinessEntry,
@@ -113,7 +114,7 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
       ? (candidate.bodyWeights as BodyWeightEntry[])
       : [],
     bodyMeasurements: Array.isArray(candidate.bodyMeasurements)
-      ? candidate.bodyMeasurements
+      ? (candidate.bodyMeasurements as BodyMeasurementEntry[])
       : [],
     progressPhotos: Array.isArray(candidate.progressPhotos)
       ? candidate.progressPhotos
@@ -537,11 +538,70 @@ export function finishActiveWorkout(options: {
   return { savedSession, prs };
 }
 
+export function updateWorkoutSession(
+  workoutId: string,
+  updater: (session: WorkoutSession) => WorkoutSession
+) {
+  const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
+  void persistState({
+    ...clientData,
+    workouts: clientData.workouts.map((w) => {
+      if (w.id !== workoutId) return w;
+      const next = updater(w);
+      const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
+        next.exercises,
+        exercisesMap
+      );
+      return {
+        ...next,
+        totalVolume,
+        completedSetsCount,
+      };
+    }),
+  });
+}
+
 export function deleteWorkoutSession(workoutId: string) {
   void persistState({
     ...clientData,
     workouts: clientData.workouts.filter((w) => w.id !== workoutId),
   });
+}
+
+export function saveWorkoutAsRoutine(workoutId: string): WorkoutRoutine | null {
+  const wo = clientData.workouts.find((w) => w.id === workoutId);
+  if (!wo) return null;
+  const now = new Date().toISOString();
+  const created: WorkoutRoutine = {
+    id: createFitnessId('routine'),
+    name: `${wo.name} (Routine)`,
+    folder: 'From History',
+    notes: wo.notes,
+    color: 'brand',
+    createdAt: now,
+    updatedAt: now,
+    exercises: wo.exercises.map((ex, idx) => ({
+      id: createFitnessId('re'),
+      exerciseId: ex.exerciseId,
+      order: idx,
+      supersetGroupId: ex.supersetGroupId,
+      restSeconds: ex.restSeconds,
+      notes: ex.notes,
+      sets: ex.sets.map((s) => ({
+        id: createFitnessId('rs'),
+        type: s.type,
+        targetWeight: s.weight,
+        targetReps: s.reps,
+        targetDurationSec: s.durationSec,
+        targetDistance: s.distance,
+      })),
+    })),
+  };
+  void persistState({
+    ...clientData,
+    routines: [created, ...clientData.routines],
+  });
+  return created;
 }
 
 export function addCustomExercise(
@@ -558,6 +618,18 @@ export function addCustomExercise(
     exercises: [next, ...clientData.exercises],
   });
   return next;
+}
+
+export function updateExercise(
+  exerciseId: string,
+  patch: Partial<Omit<Exercise, 'id' | 'isCustom' | 'createdAt'>>
+) {
+  void persistState({
+    ...clientData,
+    exercises: clientData.exercises.map((ex) =>
+      ex.id === exerciseId ? { ...ex, ...patch } : ex
+    ),
+  });
 }
 
 export function deleteCustomExercise(exerciseId: string) {
@@ -724,6 +796,28 @@ export function deleteBodyWeight(id: string) {
   });
 }
 
+export function addBodyMeasurement(
+  input: Omit<BodyMeasurementEntry, 'id' | 'createdAt'>
+): BodyMeasurementEntry {
+  const entry: BodyMeasurementEntry = {
+    ...input,
+    id: createFitnessId('bm'),
+    createdAt: new Date().toISOString(),
+  };
+  const next = [entry, ...clientData.bodyMeasurements].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+  );
+  void persistState({ ...clientData, bodyMeasurements: next });
+  return entry;
+}
+
+export function deleteBodyMeasurement(id: string) {
+  void persistState({
+    ...clientData,
+    bodyMeasurements: clientData.bodyMeasurements.filter((m) => m.id !== id),
+  });
+}
+
 export function upsertReadinessLog(
   input: Omit<DailyReadinessEntry, 'id'>
 ): DailyReadinessEntry {
@@ -737,6 +831,13 @@ export function upsertReadinessLog(
   next.sort((a, b) => b.date.localeCompare(a.date));
   void persistState({ ...clientData, readinessLogs: next });
   return entry;
+}
+
+export function deleteReadinessLog(id: string) {
+  void persistState({
+    ...clientData,
+    readinessLogs: clientData.readinessLogs.filter((r) => r.id !== id),
+  });
 }
 
 export function getFitnessStoreSnapshotData(): FitnessStoreData {

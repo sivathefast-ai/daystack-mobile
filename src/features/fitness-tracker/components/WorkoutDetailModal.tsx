@@ -1,5 +1,5 @@
-import { Play, Trash2, Trophy, X } from 'lucide-react-native';
-import React from 'react';
+import { BookmarkPlus, Pencil, Play, Trash2, Trophy, X } from 'lucide-react-native';
+import React, { useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -11,13 +11,16 @@ import {
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { confirmAction } from '@/lib/confirm';
 import { formatLocalDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import {
   deleteWorkoutSession,
+  saveWorkoutAsRoutine,
   startWorkoutFromPastSession,
+  updateWorkoutSession,
 } from '../storage/store';
 import type {
   DistanceUnit,
@@ -39,6 +42,7 @@ interface WorkoutDetailModalProps {
   weightUnit: WeightUnit;
   distanceUnit: DistanceUnit;
   onRepeatStarted: () => void;
+  onSavedAsRoutine?: (routineName: string) => void;
   onClose: () => void;
 }
 
@@ -49,12 +53,32 @@ export function WorkoutDetailModal({
   weightUnit,
   distanceUnit,
   onRepeatStarted,
+  onSavedAsRoutine,
   onClose,
 }: WorkoutDetailModalProps) {
   const { theme } = useDaystackTheme();
+  const [editingInfo, setEditingInfo] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftNotes, setDraftNotes] = useState('');
+
   if (!workout) return null;
 
   const exMap = Object.fromEntries(exercises.map((e) => [e.id, e]));
+
+  const startEditing = () => {
+    setDraftName(workout.name);
+    setDraftNotes(workout.notes ?? '');
+    setEditingInfo(true);
+  };
+
+  const saveEditInfo = () => {
+    updateWorkoutSession(workout.id, (cur) => ({
+      ...cur,
+      name: draftName.trim() || cur.name,
+      notes: draftNotes.trim() || undefined,
+    }));
+    setEditingInfo(false);
+  };
 
   return (
     <Modal
@@ -91,12 +115,60 @@ export function WorkoutDetailModal({
                 · {formatDurationVerbose(workout.durationSec)}
               </Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <X size={20} color={theme.textSecondary} />
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Pressable onPress={startEditing} hitSlop={8}>
+                <Pencil size={17} color={theme.textTertiary} />
+              </Pressable>
+              <Pressable onPress={onClose} hitSlop={10}>
+                <X size={20} color={theme.textSecondary} />
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView contentContainerStyle={styles.body}>
+            {editingInfo ? (
+              <View
+                style={[
+                  styles.exCard,
+                  {
+                    backgroundColor: theme.bgSecondary,
+                    borderColor: theme.borderSecondary,
+                  },
+                ]}
+              >
+                <Input
+                  label="Workout Title"
+                  value={draftName}
+                  onChangeText={setDraftName}
+                />
+                <Input
+                  label="Session Notes"
+                  placeholder="How did the session feel?"
+                  value={draftNotes}
+                  onChangeText={setDraftNotes}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    label="Cancel"
+                    size="sm"
+                    hierarchy="secondary-gray"
+                    onPress={() => setEditingInfo(false)}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label="Save Info"
+                    size="sm"
+                    hierarchy="primary"
+                    onPress={saveEditInfo}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </View>
+            ) : workout.notes ? (
+              <Text style={[styles.tinyText, { color: theme.textSecondary }]}>
+                {workout.notes}
+              </Text>
+            ) : null}
             <View style={styles.metricsRow}>
               <View
                 style={[
@@ -256,7 +328,21 @@ export function WorkoutDetailModal({
               }
             />
             <Button
-              label="Repeat Workout"
+              label="Routine"
+              hierarchy="secondary-gray"
+              onPress={() => {
+                const created = saveWorkoutAsRoutine(workout.id);
+                if (created) {
+                  onSavedAsRoutine?.(created.name);
+                  onClose();
+                }
+              }}
+              iconLeading={
+                <BookmarkPlus size={14} color={theme.textSecondary} />
+              }
+            />
+            <Button
+              label="Repeat"
               hierarchy="primary"
               onPress={() => {
                 startWorkoutFromPastSession(workout.id);

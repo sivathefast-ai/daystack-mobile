@@ -1,16 +1,19 @@
-import type {
-  DayOfWeekKey,
-  DistanceUnit,
-  Exercise,
-  ExerciseTrackingType,
-  FitnessPreferences,
-  LoggedSet,
-  PRKind,
-  WeightUnit,
-  WorkoutExerciseLog,
-  WorkoutPRRecord,
-  WorkoutRoutine,
-  WorkoutSession,
+import {
+  MUSCLE_GROUPS,
+  type CardioLog,
+  type DayOfWeekKey,
+  type DistanceUnit,
+  type Exercise,
+  type ExerciseTrackingType,
+  type FitnessPreferences,
+  type LoggedSet,
+  type MuscleGroup,
+  type PRKind,
+  type WeightUnit,
+  type WorkoutExerciseLog,
+  type WorkoutPRRecord,
+  type WorkoutRoutine,
+  type WorkoutSession,
 } from '../types/fitness';
 
 export function calculateEstimated1RM(weight: number, reps: number): number {
@@ -523,4 +526,248 @@ export function getExerciseProgressionHistory(
   }
 
   return points.sort((a, b) => a.achievedAt.localeCompare(b.achievedAt));
+}
+
+export const PR_KIND_LABELS: Record<PRKind, string> = {
+  heaviest_weight: 'Heaviest Weight',
+  best_1rm: 'Best Est. 1RM',
+  best_set_volume: 'Best Set Volume',
+  best_session_volume: 'Best Session Volume',
+  longest_duration: 'Longest Duration',
+  longest_distance: 'Longest Distance',
+};
+
+export interface GeneratedWarmupSet {
+  weight: number;
+  reps: number;
+  pctLabel: string;
+}
+
+export function generateWarmupSets(
+  workingWeight: number,
+  barWeight: number,
+  increment = 2.5
+): GeneratedWarmupSet[] {
+  if (!Number.isFinite(workingWeight) || workingWeight <= barWeight) {
+    return [{ weight: barWeight, reps: 10, pctLabel: 'Bar' }];
+  }
+
+  const roundToInc = (val: number) =>
+    Math.max(barWeight, Math.round(val / increment) * increment);
+
+  const rawSteps: { weight: number; reps: number; pctLabel: string }[] = [
+    { weight: barWeight, reps: 10, pctLabel: 'Empty Bar' },
+    { weight: roundToInc(workingWeight * 0.5), reps: 6, pctLabel: '50%' },
+    { weight: roundToInc(workingWeight * 0.7), reps: 4, pctLabel: '70%' },
+    { weight: roundToInc(workingWeight * 0.85), reps: 2, pctLabel: '85%' },
+  ];
+
+  const deduped: GeneratedWarmupSet[] = [];
+  for (const step of rawSteps) {
+    if (step.weight >= workingWeight) continue;
+    const prev = deduped[deduped.length - 1];
+    if (!prev || prev.weight !== step.weight) {
+      deduped.push(step);
+    }
+  }
+  return deduped;
+}
+
+export type AnalyticsDateRange = '1M' | '3M' | '6M' | '1Y' | 'ALL';
+
+export function isDateInAnalyticsRange(
+  dateKey: string,
+  todayIso: string,
+  range: AnalyticsDateRange
+): boolean {
+  if (range === 'ALL') return true;
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const cutoff = new Date(y, (m || 1) - 1, d || 1);
+  if (range === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
+  if (range === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
+  if (range === '6M') cutoff.setMonth(cutoff.getMonth() - 6);
+  if (range === '1Y') cutoff.setFullYear(cutoff.getFullYear() - 1);
+  return dateKey >= toLocalDateKey(cutoff);
+}
+
+export interface MuscleSetBalanceItem {
+  muscle: MuscleGroup;
+  directSets: number;
+  assistedSets: number;
+  effectiveSets: number;
+  status: 'none' | 'under' | 'optimal' | 'high';
+}
+
+export function computeMuscleGroupWeeklySets(
+  workouts: WorkoutSession[],
+  exercisesMap: Map<string, Exercise>,
+  todayIso: string,
+  weekStartsOn: DayOfWeekKey
+): MuscleSetBalanceItem[] {
+  const weekStart = getStartOfWeek(todayIso, weekStartsOn);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 7);
+
+  const directMap = new Map<MuscleGroup, number>();
+  const secondaryMap = new Map<MuscleGroup, number>();
+  for (const m of MUSCLE_GROUPS) {
+    directMap.set(m, 0);
+    secondaryMap.set(m, 0);
+  }
+
+  for (const w of workouts) {
+    const dt = new Date(w.completedAt ?? w.startedAt);
+    if (dt < weekStart || dt >= weekEnd) continue;
+
+    for (const exLog of w.exercises) {
+      const ex = exercisesMap.get(exLog.exerciseId);
+      if (!ex) continue;
+      const workingSets = exLog.sets.filter(
+        (s) => s.completed && s.type !== 'warmup'
+      ).length;
+      if (workingSets === 0) continue;
+
+      directMap.set(
+        ex.primaryMuscle,
+        (directMap.get(ex.primaryMuscle) ?? 0) + workingSets
+      );
+      for (const sec of ex.secondaryMuscles) {
+        secondaryMap.set(
+          sec,
+          (secondaryMap.get(sec) ?? 0) + workingSets * 0.5
+        );
+      }
+    }
+  }
+
+  return MUSCLE_GROUPS.filter((m) => m !== 'Cardio').map((muscle) => {
+    const directSets = directMap.get(muscle) ?? 0;
+    const assistedSets = Math.round((secondaryMap.get(muscle) ?? 0) * 10) / 10;
+    const effectiveSets = Math.round((directSets + assistedSets) * 10) / 10;
+    let status: MuscleSetBalanceItem['status'] = 'none';
+    if (effectiveSets > 0 && effectiveSets < 10) status = 'under';
+    else if (effectiveSets >= 10 && effectiveSets <= 20) status = 'optimal';
+    else if (effectiveSets > 20) status = 'high';
+
+    return { muscle, directSets, assistedSets, effectiveSets, status };
+  });
+}
+
+export interface HeatmapDayCell {
+  dateKey: string;
+  count: number;
+  volume: number;
+  cardioMins: number;
+}
+
+export function buildActivityHeatmap(
+  workouts: WorkoutSession[],
+  cardioLogs: CardioLog[],
+  todayIso: string,
+  weeksCount = 16
+): HeatmapDayCell[][] {
+  const counts = new Map<
+    string,
+    { count: number; volume: number; cardioMins: number }
+  >();
+
+  for (const w of workouts) {
+    const k = toLocalDateKey(w.completedAt ?? w.startedAt);
+    const cur = counts.get(k) ?? { count: 0, volume: 0, cardioMins: 0 };
+    counts.set(k, {
+      count: cur.count + 1,
+      volume: cur.volume + w.totalVolume,
+      cardioMins: cur.cardioMins,
+    });
+  }
+  for (const c of cardioLogs) {
+    const cur = counts.get(c.date) ?? { count: 0, volume: 0, cardioMins: 0 };
+    counts.set(c.date, {
+      count: cur.count + 1,
+      volume: cur.volume,
+      cardioMins: cur.cardioMins + Math.round(c.durationSec / 60),
+    });
+  }
+
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const endSunday = new Date(y, (m || 1) - 1, d || 1);
+  const endOffset = 6 - endSunday.getDay();
+  endSunday.setDate(endSunday.getDate() + endOffset);
+
+  const totalDays = weeksCount * 7;
+  const startDate = new Date(endSunday);
+  startDate.setDate(startDate.getDate() - totalDays + 1);
+
+  const weeks: HeatmapDayCell[][] = [];
+  const cursor = new Date(startDate);
+  for (let w = 0; w < weeksCount; w++) {
+    const col: HeatmapDayCell[] = [];
+    for (let day = 0; day < 7; day++) {
+      const k = toLocalDateKey(cursor);
+      const item = counts.get(k) ?? { count: 0, volume: 0, cardioMins: 0 };
+      col.push({ dateKey: k, ...item });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push(col);
+  }
+  return weeks;
+}
+
+export interface WeeklyTrendPoint {
+  weekKey: string;
+  label: string;
+  volume: number;
+  sessions: number;
+}
+
+export function computeWeeklyTrendSeries(
+  workouts: WorkoutSession[],
+  todayIso: string,
+  range: AnalyticsDateRange,
+  weekStartsOn: DayOfWeekKey
+): WeeklyTrendPoint[] {
+  const buckets = new Map<string, { volume: number; sessions: number }>();
+
+  for (const w of workouts) {
+    const dateKey = toLocalDateKey(w.completedAt ?? w.startedAt);
+    if (!isDateInAnalyticsRange(dateKey, todayIso, range)) continue;
+    const wkStart = toLocalDateKey(getStartOfWeek(dateKey, weekStartsOn));
+    const cur = buckets.get(wkStart) ?? { volume: 0, sessions: 0 };
+    buckets.set(wkStart, {
+      volume: cur.volume + w.totalVolume,
+      sessions: cur.sessions + 1,
+    });
+  }
+
+  return Array.from(buckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-12)
+    .map(([weekKey, stats]) => ({
+      weekKey,
+      label: weekKey.slice(5),
+      volume: Math.round(stats.volume),
+      sessions: stats.sessions,
+    }));
+}
+
+export function formatPaceAndSpeed(
+  distance: number | undefined,
+  durationSec: number,
+  distanceUnit: DistanceUnit
+): { pace: string; speed: string } {
+  if (!distance || distance <= 0 || durationSec <= 0) {
+    return { pace: '—', speed: '—' };
+  }
+  const minsPerUnit = durationSec / 60 / distance;
+  const paceMin = Math.floor(minsPerUnit);
+  const paceSec = Math.round((minsPerUnit - paceMin) * 60);
+  const fixedSec = paceSec === 60 ? 0 : paceSec;
+  const fixedMin = paceSec === 60 ? paceMin + 1 : paceMin;
+  const pace = `${fixedMin}:${String(fixedSec).padStart(2, '0')} /${distanceUnit}`;
+
+  const speedVal = distance / (durationSec / 3600);
+  const speedUnit = distanceUnit === 'km' ? 'km/h' : 'mph';
+  const speed = `${speedVal.toFixed(1)} ${speedUnit}`;
+
+  return { pace, speed };
 }

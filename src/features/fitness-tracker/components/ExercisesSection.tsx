@@ -1,4 +1,4 @@
-import { Plus, Search, Trash2, Trophy, X } from 'lucide-react-native';
+import { Pencil, Plus, Search, Trash2, Trophy, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -18,7 +18,11 @@ import { Input } from '@/components/ui/Input';
 import { confirmAction } from '@/lib/confirm';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
-import { addCustomExercise, deleteCustomExercise } from '../storage/store';
+import {
+  addCustomExercise,
+  deleteCustomExercise,
+  updateExercise,
+} from '../storage/store';
 import {
   EQUIPMENT_TYPES,
   MUSCLE_GROUPS,
@@ -40,11 +44,15 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
   const [muscleFilter, setMuscleFilter] = useState<'All' | MuscleGroup>('All');
   const [selectedEx, setSelectedEx] = useState<Exercise | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingExerciseId, setEditingExerciseId] = useState<string | null>(
+    null
+  );
 
   const [exName, setExName] = useState('');
   const [exMuscle, setExMuscle] = useState<MuscleGroup>('Chest');
   const [exEquip, setExEquip] = useState<EquipmentType>('Dumbbell');
   const [exTrack, setExTrack] = useState<ExerciseTrackingType>('weight_reps');
+  const [exNotes, setExNotes] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -76,17 +84,51 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
     return { bests, history };
   }, [selectedEx, data.workouts]);
 
-  const handleCreate = () => {
+  const openCreateModal = () => {
+    setEditingExerciseId(null);
+    setExName('');
+    setExMuscle('Chest');
+    setExEquip('Dumbbell');
+    setExTrack('weight_reps');
+    setExNotes('');
+    setCreateOpen(true);
+  };
+
+  const openEditModal = (ex: Exercise) => {
+    setEditingExerciseId(ex.id);
+    setExName(ex.name);
+    setExMuscle(ex.primaryMuscle);
+    setExEquip(ex.equipment);
+    setExTrack(ex.trackingType);
+    setExNotes(ex.notes ?? '');
+    setSelectedEx(null);
+    setCreateOpen(true);
+  };
+
+  const handleSaveExercise = () => {
     const clean = exName.trim();
     if (!clean) return;
-    addCustomExercise({
-      name: clean,
-      primaryMuscle: exMuscle,
-      secondaryMuscles: [],
-      equipment: exEquip,
-      trackingType: exTrack,
-    });
+    if (editingExerciseId) {
+      updateExercise(editingExerciseId, {
+        name: clean,
+        primaryMuscle: exMuscle,
+        equipment: exEquip,
+        trackingType: exTrack,
+        notes: exNotes.trim() || undefined,
+      });
+    } else {
+      addCustomExercise({
+        name: clean,
+        primaryMuscle: exMuscle,
+        secondaryMuscles: [],
+        equipment: exEquip,
+        trackingType: exTrack,
+        notes: exNotes.trim() || undefined,
+      });
+    }
     setExName('');
+    setExNotes('');
+    setEditingExerciseId(null);
     setCreateOpen(false);
   };
 
@@ -101,7 +143,7 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
             label="Custom"
             size="sm"
             hierarchy="primary"
-            onPress={() => setCreateOpen(true)}
+            onPress={openCreateModal}
             iconLeading={<Plus size={14} color={Palette.white} />}
           />
         </View>
@@ -206,9 +248,14 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
                     {TRACKING_TYPE_META[selectedEx.trackingType].shortLabel}
                   </Text>
                 </View>
-                <Pressable onPress={() => setSelectedEx(null)}>
-                  <X size={20} color={theme.textSecondary} />
-                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Pressable onPress={() => openEditModal(selectedEx)} hitSlop={8}>
+                    <Pencil size={17} color={theme.textTertiary} />
+                  </Pressable>
+                  <Pressable onPress={() => setSelectedEx(null)}>
+                    <X size={20} color={theme.textSecondary} />
+                  </Pressable>
+                </View>
               </View>
 
               <View style={styles.rowGap}>
@@ -338,7 +385,7 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
           <Card style={styles.modalBox} padding="lg">
             <View style={styles.rowBetween}>
               <Text style={[styles.heading, { color: theme.textPrimary }]}>
-                New Custom Exercise
+                {editingExerciseId ? 'Edit Exercise' : 'New Custom Exercise'}
               </Text>
               <Pressable onPress={() => setCreateOpen(false)}>
                 <X size={18} color={theme.textSecondary} />
@@ -475,7 +522,16 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
                 )
               )}
             </View>
-            <Button label="Create Exercise" onPress={handleCreate} />
+            <Input
+              label="Coaching Notes (optional)"
+              placeholder="Form cues..."
+              value={exNotes}
+              onChangeText={setExNotes}
+            />
+            <Button
+              label={editingExerciseId ? 'Save Changes' : 'Create Exercise'}
+              onPress={handleSaveExercise}
+            />
           </Card>
         </KeyboardAvoidingView>
       </Modal>
