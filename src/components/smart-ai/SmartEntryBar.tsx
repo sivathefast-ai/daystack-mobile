@@ -1120,7 +1120,7 @@ export function SmartEntryBar({
                     <View style={{ flex: 1 }}>
                       <Input
                         label="Wt (kg)"
-                        keyboardType="numeric"
+                        keyboardType="decimal-pad"
                         placeholder="BW"
                         value={draft.weightKg}
                         onChangeText={(v) =>

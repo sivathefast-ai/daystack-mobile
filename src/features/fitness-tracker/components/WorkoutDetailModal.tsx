@@ -36,6 +36,7 @@ import {
   formatVolume,
   toLocalDateKey,
 } from '../utils/fitness';
+import { DecimalNumberInput } from './DecimalNumberInput';
 import { WorkoutDateTimePicker } from './WorkoutDateTimePicker';
 
 interface WorkoutDetailModalProps {
@@ -233,14 +234,13 @@ export function WorkoutDetailModal({
                           >
                             S{sIdx + 1}
                           </Text>
-                          <TextInput
-                            keyboardType="decimal-pad"
+                          <DecimalNumberInput
                             placeholder={weightUnit}
                             placeholderTextColor={theme.textPlaceholder}
-                            value={s.weight !== undefined ? String(s.weight) : ''}
-                            onChangeText={(v) =>
+                            value={s.weight}
+                            onChangeValue={(weight) =>
                               updateDraftSet(exLog.id, s.id, {
-                                weight: v ? Number(v) : undefined,
+                                weight,
                               })
                             }
                             style={[

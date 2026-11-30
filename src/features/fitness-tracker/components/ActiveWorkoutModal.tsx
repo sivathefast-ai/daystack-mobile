@@ -47,6 +47,7 @@ import {
   formatVolume,
   getPreviousExerciseSets,
 } from '../utils/fitness';
+import { DecimalNumberInput } from './DecimalNumberInput';
 import { ExercisePickerModal } from './ExercisePickerModal';
 import { WorkoutDateTimePicker } from './WorkoutDateTimePicker';
 
@@ -630,18 +631,13 @@ export function ActiveWorkoutModal({
                               />
                             ) : trackingType === 'distance_time' ? (
                               <>
-                                <TextInput
-                                  keyboardType="decimal-pad"
+                                <DecimalNumberInput
                                   placeholder={data.preferences.distanceUnit}
                                   placeholderTextColor={theme.textPlaceholder}
-                                  value={
-                                    s.distance !== undefined
-                                      ? String(s.distance)
-                                      : ''
-                                  }
-                                  onChangeText={(v) =>
+                                  value={s.distance}
+                                  onChangeValue={(distance) =>
                                     updateSetField(exLog.id, s.id, {
-                                      distance: v ? Number(v) || 0 : undefined,
+                                      distance,
                                     })
                                   }
                                   style={[
@@ -681,18 +677,13 @@ export function ActiveWorkoutModal({
                               </>
                             ) : (
                               <>
-                                <TextInput
-                                  keyboardType="decimal-pad"
+                                <DecimalNumberInput
                                   placeholder={data.preferences.weightUnit}
                                   placeholderTextColor={theme.textPlaceholder}
-                                  value={
-                                    s.weight !== undefined
-                                      ? String(s.weight)
-                                      : ''
-                                  }
-                                  onChangeText={(v) =>
+                                  value={s.weight}
+                                  onChangeValue={(weight) =>
                                     updateSetField(exLog.id, s.id, {
-                                      weight: v ? Number(v) : undefined,
+                                      weight,
                                     })
                                   }
                                   style={[
@@ -726,16 +717,13 @@ export function ActiveWorkoutModal({
                                   ]}
                                 />
                                 {data.preferences.showRpeColumn ? (
-                                  <TextInput
-                                    keyboardType="decimal-pad"
+                                  <DecimalNumberInput
                                     placeholder="RPE"
                                     placeholderTextColor={theme.textPlaceholder}
-                                    value={
-                                      s.rpe !== undefined ? String(s.rpe) : ''
-                                    }
-                                    onChangeText={(v) =>
+                                    value={s.rpe}
+                                    onChangeValue={(rpe) =>
                                       updateSetField(exLog.id, s.id, {
-                                        rpe: v ? Number(v) : undefined,
+                                        rpe,
                                       })
                                     }
                                     style={[

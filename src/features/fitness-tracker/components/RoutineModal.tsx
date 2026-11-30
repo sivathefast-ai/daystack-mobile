@@ -28,6 +28,7 @@ import type {
   RoutineExercise,
   WorkoutRoutine,
 } from '../types/fitness';
+import { DecimalNumberInput } from './DecimalNumberInput';
 import { ExercisePickerModal } from './ExercisePickerModal';
 
 interface RoutineModalProps {
@@ -372,17 +373,11 @@ function RoutineModalBody({
                           />
                         ) : (
                           <>
-                            <TextInput
-                              keyboardType="decimal-pad"
+                            <DecimalNumberInput
                               placeholder="Wt"
                               placeholderTextColor={theme.textPlaceholder}
-                              value={
-                                s.targetWeight !== undefined
-                                  ? String(s.targetWeight)
-                                  : ''
-                              }
-                              onChangeText={(v) => {
-                                const w = v ? Number(v) : undefined;
+                              value={s.targetWeight}
+                              onChangeValue={(targetWeight) => {
                                 setItems((prev) =>
                                   prev.map((p) =>
                                     p.id !== item.id
@@ -393,11 +388,7 @@ function RoutineModalBody({
                                             cur.id === s.id
                                               ? {
                                                   ...cur,
-                                                  targetWeight:
-                                                    w !== undefined &&
-                                                    Number.isFinite(w)
-                                                      ? w
-                                                      : undefined,
+                                                  targetWeight,
                                                 }
                                               : cur
                                           ),
