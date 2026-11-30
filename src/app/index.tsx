@@ -27,6 +27,7 @@ import {
 } from '@/features/expense-tracker/storage/store';
 import { useNotesState } from '@/features/notes-knowledge-base/storage/store';
 import { useTodoHobbyState } from '@/features/todo-hobby-tracker/storage/store';
+import { useFitnessState } from '@/features/fitness-tracker/storage/store';
 import {
   computeDashboardMetrics,
   formatMoney,
@@ -36,22 +37,13 @@ import { getCurrentMonthKey } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 
-const UPCOMING_MODULES = [
-  {
-    id: 'fitness',
-    name: 'Fitness & Workouts',
-    desc: 'Workout logging, routines, streaks & volume progress.',
-    icon: Dumbbell,
-    color: 'success' as const,
-  },
-];
-
 export default function HubHomeScreen() {
   const router = useRouter();
   const { theme } = useDaystackTheme();
   const { activeProfile, data, isHydrated } = useFinanceState();
   const { data: notesData, isHydrated: notesHydrated } = useNotesState();
   const { data: todoData, isHydrated: todoHydrated } = useTodoHobbyState();
+  const { data: fitData, isHydrated: fitHydrated } = useFitnessState();
   const monthKey = getCurrentMonthKey();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
@@ -99,14 +91,14 @@ export default function HubHomeScreen() {
         {/* Welcome Hero Card */}
         <Card style={styles.heroCard} padding="lg">
           <View style={styles.heroTop}>
-            <Badge label="3 Active Utilities" color="brand" size="sm" dot />
+            <Badge label="4 Active Utilities" color="brand" size="sm" dot />
             <Badge label={`${activeProfile.name} Profile`} color={activeProfile.color} size="sm" />
           </View>
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
             Welcome to Daystack
           </Text>
           <Text style={[styles.heroSubtitle, { color: theme.textTertiary }]}>
-            Offline-first mobile workspace built with the Daystack design system. Expense Tracker, Notes & To-Do/Hobbies are live.
+            Offline-first mobile workspace built with the Daystack design system. All 4 utilities — Expense Tracker, Notes, To-Do & Fitness — are live.
           </Text>
           <View style={styles.heroActions}>
             <Button
@@ -272,36 +264,43 @@ export default function HubHomeScreen() {
             </Card>
           </Pressable>
 
-          {/* Planned Modules */}
-          {UPCOMING_MODULES.map((mod) => {
-            const Icon = mod.icon;
-            const util = theme.utility[mod.color];
-            return (
-              <Card key={mod.id} style={[styles.moduleCard, { opacity: 0.78 }]}>
-                <View style={styles.moduleLeft}>
-                  <View
-                    style={[
-                      styles.moduleIcon,
-                      { backgroundColor: util.bg, borderColor: util.border },
-                    ]}
-                  >
-                    <Icon size={20} color={util.text} />
-                  </View>
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <View style={styles.titleBadgeRow}>
-                      <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
-                        {mod.name}
-                      </Text>
-                      <Badge label="Next" color="gray" size="sm" />
-                    </View>
-                    <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
-                      {mod.desc}
-                    </Text>
-                  </View>
+          {/* Active: Fitness & Workouts */}
+          <Pressable onPress={() => router.push('/fitness')}>
+            <Card
+              style={[
+                styles.moduleCard,
+                { borderColor: theme.utility.success.border },
+              ]}
+            >
+              <View style={styles.moduleLeft}>
+                <View
+                  style={[
+                    styles.moduleIcon,
+                    {
+                      backgroundColor: theme.utility.success.bg,
+                      borderColor: theme.utility.success.border,
+                    },
+                  ]}
+                >
+                  <Dumbbell size={20} color={theme.utility.success.text} />
                 </View>
-              </Card>
-            );
-          })}
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={styles.titleBadgeRow}>
+                    <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
+                      Fitness & Workouts
+                    </Text>
+                    <Badge label="Active" color="success" size="sm" dot />
+                  </View>
+                  <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                    {fitHydrated
+                      ? `${fitData.workouts.length} workout(s) · ${fitData.routines.length} routines · ${fitData.exercises.length} exercises.`
+                      : 'Workout logging, routines, streaks & volume progress.'}
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={18} color={theme.utility.success.text} />
+            </Card>
+          </Pressable>
         </View>
 
         {/* Recent Activity Preview */}

@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import {
   CheckSquare,
+  Dumbbell,
   FileText,
   LayoutGrid,
   Settings,
@@ -39,7 +40,7 @@ function RootNavigator() {
             paddingTop: 6,
           },
           tabBarLabelStyle: {
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: '600',
           },
         }}
@@ -77,6 +78,15 @@ function RootNavigator() {
             title: 'To-Do',
             tabBarIcon: ({ color, size }) => (
               <CheckSquare size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="fitness"
+          options={{
+            title: 'Fitness',
+            tabBarIcon: ({ color, size }) => (
+              <Dumbbell size={size} color={color} />
             ),
           }}
         />

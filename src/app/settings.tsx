@@ -50,6 +50,12 @@ import {
   updateTodoHobbyPreferences,
   useTodoHobbyState,
 } from '@/features/todo-hobby-tracker/storage/store';
+import {
+  resetAllFitnessData,
+  syncFitnessNowWithCloud,
+  updateFitnessPreferences,
+  useFitnessState,
+} from '@/features/fitness-tracker/storage/store';
 import { confirmAction } from '@/lib/confirm';
 import { getTodayIsoDate, SUPPORTED_CURRENCIES } from '@/lib/format';
 import {
@@ -67,6 +73,7 @@ export default function SettingsScreen() {
   const { state, activeProfile, data } = useFinanceState();
   const { data: notesData } = useNotesState();
   const { data: todoData } = useTodoHobbyState();
+  const { data: fitData } = useFitnessState();
   const auth = useMobileAuth();
   const sync = useFinanceSyncStatus();
 
@@ -425,8 +432,9 @@ export default function SettingsScreen() {
                       syncNowWithCloud(),
                       syncNotesNowWithCloud(),
                       syncTodoNowWithCloud(),
+                      syncFitnessNowWithCloud(),
                     ]).then(() =>
-                      setStatusMsg('Synced finance, notes & to-do with cloud.')
+                      setStatusMsg('Synced all 4 Daystack modules with cloud.')
                     );
                   }}
                   iconLeading={<RefreshCw size={14} color={theme.utility.brand.text} />}
@@ -690,6 +698,117 @@ export default function SettingsScreen() {
                 () => {
                   resetTodoHobbyData('starter', getTodayIsoDate());
                   setStatusMsg('Starter tasks & hobbies restored.');
+                }
+              )
+            }
+          />
+        </Card>
+
+        {/* Fitness & Workouts Preferences */}
+        <Card style={styles.card}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+            Fitness & Workouts
+          </Text>
+
+          <Text style={[styles.itemTitle, { color: theme.textSecondary }]}>
+            Weight Unit
+          </Text>
+          <View style={styles.pillRow}>
+            {(['kg', 'lbs'] as const).map((unit) => {
+              const active = fitData.preferences.weightUnit === unit;
+              return (
+                <Pressable
+                  key={unit}
+                  onPress={() => {
+                    updateFitnessPreferences({ weightUnit: unit });
+                    setStatusMsg(`Weight unit set to ${unit}.`);
+                  }}
+                  style={[
+                    styles.pill,
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      backgroundColor: active
+                        ? theme.utility.brand.bg
+                        : theme.bgSecondary,
+                      borderColor: active
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        color: active
+                          ? theme.utility.brand.text
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {unit.toUpperCase()}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Text style={[styles.itemTitle, { color: theme.textSecondary }]}>
+            Weekly Workout Goal
+          </Text>
+          <View style={styles.pillRow}>
+            {([3, 4, 5, 6] as const).map((goal) => {
+              const active = fitData.preferences.weeklyWorkoutGoal === goal;
+              return (
+                <Pressable
+                  key={goal}
+                  onPress={() => {
+                    updateFitnessPreferences({ weeklyWorkoutGoal: goal });
+                    setStatusMsg(`Weekly workout goal set to ${goal}/week.`);
+                  }}
+                  style={[
+                    styles.pill,
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      backgroundColor: active
+                        ? theme.utility.brand.bg
+                        : theme.bgSecondary,
+                      borderColor: active
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        color: active
+                          ? theme.utility.brand.text
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {goal}x
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Button
+            label="Reset Fitness Data"
+            hierarchy="secondary-gray"
+            onPress={() =>
+              confirmAction(
+                'Reset Fitness Data',
+                'Reset workouts, body logs, and restore default PPL routines?',
+                'Reset',
+                () => {
+                  resetAllFitnessData();
+                  setStatusMsg('Fitness data reset to starter routines.');
                 }
               )
             }

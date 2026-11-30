@@ -16,9 +16,15 @@ import {
   importTodoBackupPayload,
 } from '@/features/todo-hobby-tracker/storage/store';
 import type { TodoHobbyStoreData } from '@/features/todo-hobby-tracker/types/tracker';
+import {
+  exportFitnessBackupJson,
+  getFitnessStoreSnapshotData,
+  importFitnessBackupPayload,
+} from '@/features/fitness-tracker/storage/store';
+import type { FitnessStoreData } from '@/features/fitness-tracker/types/fitness';
 import { getTodayIsoDate } from './format';
 
-export type BackupScope = 'all' | 'finance' | 'notes' | 'todo';
+export type BackupScope = 'all' | 'finance' | 'notes' | 'todo' | 'fitness';
 
 function summarizeFinance(root: FinanceRootState): string {
   const txCount = root.profiles.reduce(
@@ -38,6 +44,10 @@ function summarizeNotes(notes: NotesStoreData): string {
 
 function summarizeTodo(todo: TodoHobbyStoreData): string {
   return `${todo.tasks.length} task(s), ${todo.hobbies.length} hobby(ies)`;
+}
+
+function summarizeFitness(fit: FitnessStoreData): string {
+  return `${fit.workouts.length} workout(s), ${fit.routines.length} routine(s)`;
 }
 
 export function buildLocalBackupExport(scope: BackupScope): {
@@ -66,10 +76,16 @@ export function buildLocalBackupExport(scope: BackupScope): {
     json = exportTodoBackupJson();
     fileName = `daystack-todo-${date}.json`;
     summary = `To-Do & Hobbies: ${summarizeTodo(todo)}`;
+  } else if (scope === 'fitness') {
+    const fit = getFitnessStoreSnapshotData();
+    json = exportFitnessBackupJson();
+    fileName = `daystack-fitness-${date}.json`;
+    summary = `Fitness: ${summarizeFitness(fit)}`;
   } else {
     const fin = getFinanceRootStateSnapshot();
     const notes = getNotesStoreSnapshotData();
     const todo = getTodoStoreSnapshotData();
+    const fit = getFitnessStoreSnapshotData();
     json = JSON.stringify(
       {
         app: 'utility-hub/daystack-backup',
@@ -79,13 +95,14 @@ export function buildLocalBackupExport(scope: BackupScope): {
           finance: fin,
           notes,
           todo,
+          fitness: fit,
         },
       },
       null,
       2
     );
     fileName = `daystack-full-backup-${date}.json`;
-    summary = `All Modules (${fin.profiles.length} finance profile(s), ${notes.notes.length} note(s), ${todo.tasks.length} task(s))`;
+    summary = `All Modules (${fin.profiles.length} finance, ${notes.notes.length} notes, ${todo.tasks.length} tasks, ${fit.workouts.length} workouts)`;
   }
 
   const kb = Math.max(0.1, Math.round((json.length / 1024) * 10) / 10);
@@ -129,6 +146,13 @@ function isTodoCandidate(obj: Record<string, unknown>): boolean {
   return (
     Array.isArray(obj.tasks) &&
     (Array.isArray(obj.hobbies) || Array.isArray(obj.projects))
+  );
+}
+
+function isFitnessCandidate(obj: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(obj.workouts) &&
+    (Array.isArray(obj.routines) || Array.isArray(obj.exercises))
   );
 }
 
@@ -183,6 +207,16 @@ export function inspectLocalBackupJson(rawText: string): BackupInspectResult {
       targets.push('todo');
       parts.push(`To-Do: ${summarizeTodo(mods.todo as TodoHobbyStoreData)}`);
     }
+    if (
+      mods.fitness &&
+      typeof mods.fitness === 'object' &&
+      isFitnessCandidate(mods.fitness as Record<string, unknown>)
+    ) {
+      targets.push('fitness');
+      parts.push(
+        `Fitness: ${summarizeFitness(mods.fitness as FitnessStoreData)}`
+      );
+    }
 
     if (targets.length > 0) {
       return {
@@ -225,10 +259,19 @@ export function inspectLocalBackupJson(rawText: string): BackupInspectResult {
     };
   }
 
+  if (isFitnessCandidate(rec)) {
+    return {
+      ok: true,
+      detectedLabel: 'Fitness & Workouts Backup',
+      details: summarizeFitness(rec as unknown as FitnessStoreData),
+      targets: ['fitness'],
+    };
+  }
+
   return {
     ok: false,
     error:
-      'Unrecognized backup format. Expected a Daystack Full, Finance, Notes, or To-Do JSON export.',
+      'Unrecognized backup format. Expected a Daystack Full, Finance, Notes, To-Do, or Fitness JSON export.',
   };
 }
 
@@ -255,6 +298,10 @@ export function applyLocalBackupJson(
       const res = importTodoBackupPayload(mods.todo);
       if (res.ok) importedLabels.push(`To-Do (${res.taskCount} tasks)`);
     }
+    if (mods.fitness) {
+      const res = importFitnessBackupPayload(mods.fitness);
+      if (res.ok) importedLabels.push(`Fitness (${res.workoutCount} workouts)`);
+    }
   } else if (isFinanceCandidate(parsed)) {
     const res = importFinanceBackupPayload(parsed);
     if (!res.ok) return res;
@@ -267,6 +314,10 @@ export function applyLocalBackupJson(
     const res = importTodoBackupPayload(parsed);
     if (!res.ok) return res;
     importedLabels.push(`To-Do & Hobbies (${res.taskCount} tasks)`);
+  } else if (isFitnessCandidate(parsed)) {
+    const res = importFitnessBackupPayload(parsed);
+    if (!res.ok) return res;
+    importedLabels.push(`Fitness (${res.workoutCount} workouts)`);
   }
 
   if (importedLabels.length === 0) {

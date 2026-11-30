@@ -1,0 +1,774 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useSyncExternalStore } from 'react';
+
+import {
+  fetchModuleStateFromCloud,
+  getCurrentMobileUserId,
+  initMobileAuth,
+  pushModuleStateToCloud,
+  subscribeMobileUserScope,
+} from '@/lib/supabase';
+import {
+  buildSampleWorkoutSessions,
+  DEFAULT_WEEKLY_SPLIT,
+  SEED_EXERCISES,
+  SEED_ROUTINES,
+} from '../data/seed-exercises';
+import {
+  DEFAULT_FITNESS_PREFERENCES,
+  type ActiveWorkoutState,
+  type BodyWeightEntry,
+  type CardioLog,
+  type DailyReadinessEntry,
+  type DayOfWeekKey,
+  type Exercise,
+  type FitnessPreferences,
+  type FitnessStoreData,
+  type LoggedSet,
+  type RoutineExercise,
+  type WorkoutExerciseLog,
+  type WorkoutPRRecord,
+  type WorkoutRoutine,
+  type WorkoutSession,
+} from '../types/fitness';
+import {
+  computeWorkoutMetrics,
+  detectWorkoutPRs,
+  getPreviousExerciseSets,
+} from '../utils/fitness';
+
+const BASE_STORAGE_KEY = 'utility-hub:fitness-root-v1';
+
+function getStorageKey(userId: string | null): string {
+  return userId ? `${BASE_STORAGE_KEY}:${userId}` : BASE_STORAGE_KEY;
+}
+
+export function createFitnessId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createDefaultFitnessStoreData(): FitnessStoreData {
+  return {
+    version: 1,
+    exercises: SEED_EXERCISES.map((ex) => ({
+      ...ex,
+      secondaryMuscles: [...ex.secondaryMuscles],
+    })),
+    routines: SEED_ROUTINES.map((r) => ({
+      ...r,
+      exercises: r.exercises.map((e) => ({
+        ...e,
+        sets: e.sets.map((s) => ({ ...s })),
+      })),
+    })),
+    weeklySplit: DEFAULT_WEEKLY_SPLIT.map((d) => ({ ...d })),
+    workouts: [],
+    activeWorkout: null,
+    cardioLogs: [],
+    bodyWeights: [],
+    bodyMeasurements: [],
+    progressPhotos: [],
+    readinessLogs: [],
+    preferences: { ...DEFAULT_FITNESS_PREFERENCES },
+  };
+}
+
+function mergeWithDefaults(raw: unknown): FitnessStoreData {
+  const defaults = createDefaultFitnessStoreData();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const candidate = raw as Partial<FitnessStoreData>;
+
+  const storedExercises = Array.isArray(candidate.exercises)
+    ? (candidate.exercises as Exercise[])
+    : [];
+  const storedMap = new Map(storedExercises.map((e) => [e.id, e]));
+  for (const seed of defaults.exercises) {
+    if (!storedMap.has(seed.id)) {
+      storedMap.set(seed.id, seed);
+    }
+  }
+
+  return {
+    version: 1,
+    exercises: Array.from(storedMap.values()),
+    routines:
+      Array.isArray(candidate.routines) && candidate.routines.length > 0
+        ? (candidate.routines as WorkoutRoutine[])
+        : defaults.routines,
+    weeklySplit:
+      Array.isArray(candidate.weeklySplit) && candidate.weeklySplit.length === 7
+        ? candidate.weeklySplit
+        : defaults.weeklySplit,
+    workouts: Array.isArray(candidate.workouts)
+      ? (candidate.workouts as WorkoutSession[])
+      : [],
+    activeWorkout:
+      candidate.activeWorkout && typeof candidate.activeWorkout === 'object'
+        ? (candidate.activeWorkout as ActiveWorkoutState)
+        : null,
+    cardioLogs: Array.isArray(candidate.cardioLogs)
+      ? (candidate.cardioLogs as CardioLog[])
+      : [],
+    bodyWeights: Array.isArray(candidate.bodyWeights)
+      ? (candidate.bodyWeights as BodyWeightEntry[])
+      : [],
+    bodyMeasurements: Array.isArray(candidate.bodyMeasurements)
+      ? candidate.bodyMeasurements
+      : [],
+    progressPhotos: Array.isArray(candidate.progressPhotos)
+      ? candidate.progressPhotos
+      : [],
+    readinessLogs: Array.isArray(candidate.readinessLogs)
+      ? (candidate.readinessLogs as DailyReadinessEntry[])
+      : [],
+    preferences: {
+      ...DEFAULT_FITNESS_PREFERENCES,
+      ...(candidate.preferences ?? {}),
+    },
+  };
+}
+
+export interface FitnessStoreSnapshot {
+  data: FitnessStoreData;
+  isHydrated: boolean;
+}
+
+const SERVER_DATA = createDefaultFitnessStoreData();
+const SERVER_SNAPSHOT: FitnessStoreSnapshot = {
+  data: SERVER_DATA,
+  isHydrated: false,
+};
+
+let clientData: FitnessStoreData = SERVER_DATA;
+let hydrated = false;
+let currentSnapshot: FitnessStoreSnapshot = SERVER_SNAPSHOT;
+let initStarted = false;
+let activeScopeUserId: string | null = null;
+let authBound = false;
+let cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<() => void>();
+
+function notify() {
+  currentSnapshot = { data: clientData, isHydrated: hydrated };
+  listeners.forEach((cb) => cb());
+}
+
+function subscribeFitnessStore(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getFitnessSnapshot(): FitnessStoreSnapshot {
+  return currentSnapshot;
+}
+
+function getServerFitnessSnapshot(): FitnessStoreSnapshot {
+  return SERVER_SNAPSHOT;
+}
+
+function scheduleCloudPush(userId: string | null, next: FitnessStoreData) {
+  if (!userId) return;
+  if (cloudPushTimer) clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(() => {
+    cloudPushTimer = null;
+    if (activeScopeUserId !== userId) return;
+    void pushModuleStateToCloud(userId, 'fitness', next);
+  }, 700);
+}
+
+async function persistState(
+  next: FitnessStoreData,
+  syncCloud = true
+): Promise<void> {
+  const scopeId = activeScopeUserId;
+  clientData = next;
+  hydrated = true;
+  notify();
+
+  try {
+    await AsyncStorage.setItem(getStorageKey(scopeId), JSON.stringify(next));
+  } catch {
+    // Ignore storage error
+  }
+
+  if (syncCloud && scopeId) {
+    scheduleCloudPush(scopeId, next);
+  }
+}
+
+function bindAuthListener() {
+  if (authBound) return;
+  authBound = true;
+  initMobileAuth();
+  subscribeMobileUserScope((nextUserId) => {
+    if (nextUserId === activeScopeUserId && initStarted) return;
+    if (cloudPushTimer) {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    activeScopeUserId = nextUserId;
+    initStarted = false;
+    hydrated = false;
+    clientData = createDefaultFitnessStoreData();
+    notify();
+    void initializeFitnessStore();
+  });
+}
+
+export async function initializeFitnessStore(): Promise<void> {
+  if (initStarted) return;
+  initStarted = true;
+  bindAuthListener();
+
+  activeScopeUserId = getCurrentMobileUserId();
+  const scopeId = activeScopeUserId;
+  let loaded: FitnessStoreData | null = null;
+
+  try {
+    const raw = await AsyncStorage.getItem(getStorageKey(scopeId));
+    if (raw) loaded = mergeWithDefaults(JSON.parse(raw));
+  } catch {
+    // Ignore
+  }
+
+  if (scopeId) {
+    const cloud = await fetchModuleStateFromCloud<FitnessStoreData>(
+      scopeId,
+      'fitness'
+    );
+    if (activeScopeUserId !== scopeId) return;
+    if (cloud.exists && cloud.data) {
+      loaded = mergeWithDefaults(cloud.data);
+      try {
+        await AsyncStorage.setItem(
+          getStorageKey(scopeId),
+          JSON.stringify(loaded)
+        );
+      } catch {
+        // Ignore
+      }
+    } else if (loaded && !cloud.error) {
+      void pushModuleStateToCloud(scopeId, 'fitness', loaded);
+    }
+  }
+
+  if (activeScopeUserId !== scopeId) return;
+  clientData = loaded ?? createDefaultFitnessStoreData();
+  hydrated = true;
+  notify();
+
+  if (!loaded) {
+    try {
+      await AsyncStorage.setItem(
+        getStorageKey(scopeId),
+        JSON.stringify(clientData)
+      );
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function syncFitnessNowWithCloud(): Promise<void> {
+  const scopeId = activeScopeUserId;
+  if (!scopeId) return;
+  const cloud = await fetchModuleStateFromCloud<FitnessStoreData>(
+    scopeId,
+    'fitness'
+  );
+  if (cloud.exists && cloud.data) {
+    const normalized = mergeWithDefaults(cloud.data);
+    clientData = normalized;
+    hydrated = true;
+    notify();
+    await AsyncStorage.setItem(
+      getStorageKey(scopeId),
+      JSON.stringify(normalized)
+    );
+  } else if (!cloud.error) {
+    await pushModuleStateToCloud(scopeId, 'fitness', clientData);
+  }
+}
+
+export function useFitnessState(): FitnessStoreSnapshot {
+  useEffect(() => {
+    void initializeFitnessStore();
+  }, []);
+
+  return useSyncExternalStore(
+    subscribeFitnessStore,
+    getFitnessSnapshot,
+    getServerFitnessSnapshot
+  );
+}
+
+// ============================================================================
+// Actions
+// ============================================================================
+
+export function updateFitnessPreferences(patch: Partial<FitnessPreferences>) {
+  void persistState({
+    ...clientData,
+    preferences: { ...clientData.preferences, ...patch },
+  });
+}
+
+export function loadSampleWorkoutHistory() {
+  const samples = buildSampleWorkoutSessions();
+  const existingIds = new Set(clientData.workouts.map((w) => w.id));
+  const merged = [...clientData.workouts];
+  for (const s of samples) {
+    if (!existingIds.has(s.id)) merged.push(s);
+  }
+  merged.sort((a, b) =>
+    (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+  );
+  void persistState({ ...clientData, workouts: merged });
+}
+
+export function startEmptyWorkout(name = 'Quick Workout'): ActiveWorkoutState {
+  const active: ActiveWorkoutState = {
+    id: createFitnessId('wo'),
+    name: name.trim() || 'Quick Workout',
+    startedAt: new Date().toISOString(),
+    notes: '',
+    exercises: [],
+  };
+  void persistState({ ...clientData, activeWorkout: active });
+  return active;
+}
+
+export function startWorkoutFromRoutine(
+  routineId: string
+): ActiveWorkoutState | null {
+  const routine = clientData.routines.find((r) => r.id === routineId);
+  if (!routine) return null;
+
+  const exercises: WorkoutExerciseLog[] = routine.exercises
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((re, idx) => {
+      const prevSets = getPreviousExerciseSets(
+        clientData.workouts,
+        re.exerciseId
+      );
+      const sets: LoggedSet[] = re.sets.map((template, sIdx) => {
+        const prev = prevSets[sIdx];
+        return {
+          id: createFitnessId('set'),
+          type: template.type,
+          weight: prev?.weight ?? template.targetWeight,
+          reps: prev?.reps ?? template.targetReps,
+          durationSec: prev?.durationSec ?? template.targetDurationSec,
+          distance: prev?.distance ?? template.targetDistance,
+          completed: false,
+        };
+      });
+
+      return {
+        id: createFitnessId('wex'),
+        exerciseId: re.exerciseId,
+        order: idx,
+        supersetGroupId: re.supersetGroupId,
+        restSeconds: re.restSeconds,
+        notes: re.notes,
+        sets,
+      };
+    });
+
+  const active: ActiveWorkoutState = {
+    id: createFitnessId('wo'),
+    name: routine.name,
+    routineId: routine.id,
+    startedAt: new Date().toISOString(),
+    notes: routine.notes ?? '',
+    exercises,
+  };
+
+  void persistState({ ...clientData, activeWorkout: active });
+  return active;
+}
+
+export function startWorkoutFromPastSession(
+  workoutId: string
+): ActiveWorkoutState | null {
+  const past = clientData.workouts.find((w) => w.id === workoutId);
+  if (!past) return null;
+
+  const exercises: WorkoutExerciseLog[] = past.exercises.map((ex, idx) => ({
+    id: createFitnessId('wex'),
+    exerciseId: ex.exerciseId,
+    order: idx,
+    supersetGroupId: ex.supersetGroupId,
+    restSeconds: ex.restSeconds,
+    notes: ex.notes,
+    sets: ex.sets.map((s) => ({
+      id: createFitnessId('set'),
+      type: s.type,
+      weight: s.weight,
+      reps: s.reps,
+      durationSec: s.durationSec,
+      distance: s.distance,
+      completed: false,
+    })),
+  }));
+
+  const active: ActiveWorkoutState = {
+    id: createFitnessId('wo'),
+    name: past.name,
+    routineId: past.routineId,
+    startedAt: new Date().toISOString(),
+    notes: past.notes,
+    exercises,
+  };
+
+  void persistState({ ...clientData, activeWorkout: active });
+  return active;
+}
+
+export function updateActiveWorkout(
+  updater: (current: ActiveWorkoutState) => ActiveWorkoutState
+) {
+  if (!clientData.activeWorkout) return;
+  const nextActive = updater(clientData.activeWorkout);
+  void persistState({ ...clientData, activeWorkout: nextActive });
+}
+
+export function discardActiveWorkout() {
+  if (!clientData.activeWorkout) return;
+  void persistState({ ...clientData, activeWorkout: null });
+}
+
+export function finishActiveWorkout(options: {
+  updateBaseRoutine: boolean;
+}): { savedSession: WorkoutSession; prs: WorkoutPRRecord[] } | null {
+  const active = clientData.activeWorkout;
+  if (!active) return null;
+
+  const completedAt = new Date().toISOString();
+  const durationSec = Math.max(
+    1,
+    Math.floor(
+      (new Date(completedAt).getTime() - new Date(active.startedAt).getTime()) /
+        1000
+    )
+  );
+
+  const cleanedExercises: WorkoutExerciseLog[] = active.exercises
+    .map((ex, idx) => ({
+      ...ex,
+      order: idx,
+      sets: ex.sets.filter((s) => s.completed),
+    }))
+    .filter((ex) => ex.sets.length > 0);
+
+  const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
+  const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
+    cleanedExercises,
+    exercisesMap
+  );
+
+  const prs = detectWorkoutPRs(
+    active.id,
+    cleanedExercises,
+    clientData.workouts,
+    exercisesMap,
+    clientData.preferences,
+    completedAt
+  );
+
+  const savedSession: WorkoutSession = {
+    id: active.id,
+    name: active.name.trim() || 'Workout',
+    routineId: active.routineId,
+    startedAt: active.startedAt,
+    completedAt,
+    durationSec,
+    notes: active.notes?.trim() || undefined,
+    exercises: cleanedExercises,
+    totalVolume,
+    completedSetsCount,
+    prsAchieved: prs,
+  };
+
+  let updatedRoutines = clientData.routines;
+  if (
+    options.updateBaseRoutine &&
+    active.routineId &&
+    cleanedExercises.length > 0
+  ) {
+    updatedRoutines = clientData.routines.map((routine) => {
+      if (routine.id !== active.routineId) return routine;
+      const nextExercises: RoutineExercise[] = cleanedExercises.map(
+        (exLog, idx) => ({
+          id: createFitnessId('re'),
+          exerciseId: exLog.exerciseId,
+          order: idx,
+          supersetGroupId: exLog.supersetGroupId,
+          restSeconds: exLog.restSeconds,
+          notes: exLog.notes,
+          sets: exLog.sets.map((s) => ({
+            id: createFitnessId('rs'),
+            type: s.type,
+            targetWeight: s.weight,
+            targetReps: s.reps,
+            targetDurationSec: s.durationSec,
+            targetDistance: s.distance,
+          })),
+        })
+      );
+      return {
+        ...routine,
+        exercises: nextExercises,
+        updatedAt: completedAt,
+      };
+    });
+  }
+
+  void persistState({
+    ...clientData,
+    workouts: [savedSession, ...clientData.workouts],
+    routines: updatedRoutines,
+    activeWorkout: null,
+  });
+
+  return { savedSession, prs };
+}
+
+export function deleteWorkoutSession(workoutId: string) {
+  void persistState({
+    ...clientData,
+    workouts: clientData.workouts.filter((w) => w.id !== workoutId),
+  });
+}
+
+export function addCustomExercise(
+  input: Omit<Exercise, 'id' | 'isCustom' | 'createdAt'>
+): Exercise {
+  const next: Exercise = {
+    ...input,
+    id: createFitnessId('ex-custom'),
+    isCustom: true,
+    createdAt: new Date().toISOString(),
+  };
+  void persistState({
+    ...clientData,
+    exercises: [next, ...clientData.exercises],
+  });
+  return next;
+}
+
+export function deleteCustomExercise(exerciseId: string) {
+  const target = clientData.exercises.find((e) => e.id === exerciseId);
+  if (!target || !target.isCustom) return;
+  void persistState({
+    ...clientData,
+    exercises: clientData.exercises.filter((e) => e.id !== exerciseId),
+    routines: clientData.routines.map((r) => ({
+      ...r,
+      exercises: r.exercises
+        .filter((re) => re.exerciseId !== exerciseId)
+        .map((re, idx) => ({ ...re, order: idx })),
+    })),
+  });
+}
+
+export function saveRoutine(
+  input: Omit<WorkoutRoutine, 'id' | 'createdAt' | 'updatedAt'> & {
+    id?: string;
+  }
+): WorkoutRoutine {
+  const now = new Date().toISOString();
+  if (input.id) {
+    let updated: WorkoutRoutine | null = null;
+    const nextRoutines = clientData.routines.map((r) => {
+      if (r.id !== input.id) return r;
+      updated = {
+        ...r,
+        name: input.name.trim() || 'Untitled Routine',
+        folder: input.folder.trim() || 'General',
+        notes: input.notes?.trim() || undefined,
+        color: input.color,
+        exercises: input.exercises.map((ex, idx) => ({ ...ex, order: idx })),
+        updatedAt: now,
+      };
+      return updated;
+    });
+    if (updated) {
+      void persistState({ ...clientData, routines: nextRoutines });
+      return updated;
+    }
+  }
+
+  const created: WorkoutRoutine = {
+    id: createFitnessId('routine'),
+    name: input.name.trim() || 'Untitled Routine',
+    folder: input.folder.trim() || 'General',
+    notes: input.notes?.trim() || undefined,
+    color: input.color,
+    exercises: input.exercises.map((ex, idx) => ({ ...ex, order: idx })),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  void persistState({
+    ...clientData,
+    routines: [created, ...clientData.routines],
+  });
+  return created;
+}
+
+export function duplicateRoutine(routineId: string): WorkoutRoutine | null {
+  const source = clientData.routines.find((r) => r.id === routineId);
+  if (!source) return null;
+  const now = new Date().toISOString();
+  const clone: WorkoutRoutine = {
+    id: createFitnessId('routine'),
+    name: `${source.name} (Copy)`,
+    folder: source.folder,
+    notes: source.notes,
+    color: source.color,
+    createdAt: now,
+    updatedAt: now,
+    exercises: source.exercises.map((ex, idx) => ({
+      ...ex,
+      id: createFitnessId('re'),
+      order: idx,
+      sets: ex.sets.map((s) => ({ ...s, id: createFitnessId('rs') })),
+    })),
+  };
+  void persistState({
+    ...clientData,
+    routines: [clone, ...clientData.routines],
+  });
+  return clone;
+}
+
+export function deleteRoutine(routineId: string) {
+  void persistState({
+    ...clientData,
+    routines: clientData.routines.filter((r) => r.id !== routineId),
+    weeklySplit: clientData.weeklySplit.map((entry) =>
+      entry.routineId === routineId
+        ? { ...entry, routineId: null, label: entry.label ?? 'Rest Day' }
+        : entry
+    ),
+  });
+}
+
+export function updateWeeklySplitDay(
+  day: DayOfWeekKey,
+  routineId: string | null,
+  label?: string
+) {
+  void persistState({
+    ...clientData,
+    weeklySplit: clientData.weeklySplit.map((entry) =>
+      entry.day === day
+        ? {
+            day,
+            routineId,
+            label: routineId ? undefined : label?.trim() || 'Rest Day',
+          }
+        : entry
+    ),
+  });
+}
+
+export function addCardioLog(
+  input: Omit<CardioLog, 'id' | 'createdAt'>
+): CardioLog {
+  const created: CardioLog = {
+    ...input,
+    id: createFitnessId('cardio'),
+    createdAt: new Date().toISOString(),
+  };
+  const nextLogs = [created, ...clientData.cardioLogs].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+  );
+  void persistState({ ...clientData, cardioLogs: nextLogs });
+  return created;
+}
+
+export function deleteCardioLog(id: string) {
+  void persistState({
+    ...clientData,
+    cardioLogs: clientData.cardioLogs.filter((c) => c.id !== id),
+  });
+}
+
+export function upsertBodyWeight(date: string, weight: number): BodyWeightEntry {
+  const existing = clientData.bodyWeights.find((b) => b.date === date);
+  const entry: BodyWeightEntry = existing
+    ? { ...existing, weight }
+    : {
+        id: createFitnessId('bw'),
+        date,
+        weight,
+        createdAt: new Date().toISOString(),
+      };
+  const next = existing
+    ? clientData.bodyWeights.map((b) => (b.id === existing.id ? entry : b))
+    : [entry, ...clientData.bodyWeights];
+  next.sort((a, b) => b.date.localeCompare(a.date));
+  void persistState({ ...clientData, bodyWeights: next });
+  return entry;
+}
+
+export function deleteBodyWeight(id: string) {
+  void persistState({
+    ...clientData,
+    bodyWeights: clientData.bodyWeights.filter((b) => b.id !== id),
+  });
+}
+
+export function upsertReadinessLog(
+  input: Omit<DailyReadinessEntry, 'id'>
+): DailyReadinessEntry {
+  const existing = clientData.readinessLogs.find((r) => r.date === input.date);
+  const entry: DailyReadinessEntry = existing
+    ? { ...existing, ...input }
+    : { ...input, id: createFitnessId('ready') };
+  const next = existing
+    ? clientData.readinessLogs.map((r) => (r.id === existing.id ? entry : r))
+    : [entry, ...clientData.readinessLogs];
+  next.sort((a, b) => b.date.localeCompare(a.date));
+  void persistState({ ...clientData, readinessLogs: next });
+  return entry;
+}
+
+export function getFitnessStoreSnapshotData(): FitnessStoreData {
+  return clientData;
+}
+
+export function exportFitnessBackupJson(): string {
+  return JSON.stringify(clientData, null, 2);
+}
+
+export function importFitnessBackupPayload(
+  raw: unknown
+): { ok: true; workoutCount: number; routineCount: number } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Invalid fitness backup object.' };
+  }
+  const candidate = raw as Partial<FitnessStoreData>;
+  if (!Array.isArray(candidate.workouts) && !Array.isArray(candidate.routines)) {
+    return {
+      ok: false,
+      error: 'Backup does not look like a Fitness Tracker file.',
+    };
+  }
+  const merged = mergeWithDefaults(candidate);
+  void persistState(merged);
+  return {
+    ok: true,
+    workoutCount: merged.workouts.length,
+    routineCount: merged.routines.length,
+  };
+}
+
+export function resetAllFitnessData() {
+  void persistState(createDefaultFitnessStoreData());
+}

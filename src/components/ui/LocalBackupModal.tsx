@@ -44,6 +44,7 @@ const SCOPE_OPTIONS: { id: BackupScope; label: string }[] = [
   { id: 'finance', label: 'Expenses' },
   { id: 'notes', label: 'Notes' },
   { id: 'todo', label: 'To-Do & Hobbies' },
+  { id: 'fitness', label: 'Fitness' },
 ];
 
 function downloadWebJson(fileName: string, json: string) {
