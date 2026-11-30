@@ -21,12 +21,14 @@ import {
   type BodyWeightEntry,
   type CardioLog,
   type DailyReadinessEntry,
+  type DailySplitOverride,
   type DayOfWeekKey,
   type Exercise,
   type FitnessPreferences,
   type FitnessStoreData,
   type LoggedSet,
   type RoutineExercise,
+  type SplitScheduleMode,
   type WorkoutExerciseLog,
   type WorkoutPRRecord,
   type WorkoutRoutine,
@@ -63,6 +65,8 @@ function createDefaultFitnessStoreData(): FitnessStoreData {
       })),
     })),
     weeklySplit: DEFAULT_WEEKLY_SPLIT.map((d) => ({ ...d })),
+    dailySplitOverrides: {},
+    nextSplitSlotIndex: null,
     workouts: [],
     activeWorkout: null,
     cardioLogs: [],
@@ -181,6 +185,18 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
     readinessLogs: Array.isArray(candidate.readinessLogs)
       ? (candidate.readinessLogs as DailyReadinessEntry[])
       : [],
+    dailySplitOverrides:
+      candidate.dailySplitOverrides &&
+      typeof candidate.dailySplitOverrides === 'object' &&
+      !Array.isArray(candidate.dailySplitOverrides)
+        ? (candidate.dailySplitOverrides as Record<string, DailySplitOverride>)
+        : {},
+    nextSplitSlotIndex:
+      typeof candidate.nextSplitSlotIndex === 'number' &&
+      candidate.nextSplitSlotIndex >= 0 &&
+      candidate.nextSplitSlotIndex < 7
+        ? candidate.nextSplitSlotIndex
+        : null,
     preferences,
   };
 }
@@ -398,7 +414,8 @@ export function startEmptyWorkout(name = 'Quick Workout'): ActiveWorkoutState {
 }
 
 export function startWorkoutFromRoutine(
-  routineId: string
+  routineId: string,
+  options?: { splitSlotIndex?: number }
 ): ActiveWorkoutState | null {
   const routine = clientData.routines.find((r) => r.id === routineId);
   if (!routine) return null;
@@ -439,6 +456,7 @@ export function startWorkoutFromRoutine(
     id: createFitnessId('wo'),
     name: routine.name,
     routineId: routine.id,
+    splitSlotIndex: options?.splitSlotIndex,
     startedAt: new Date().toISOString(),
     notes: routine.notes ?? '',
     exercises,
@@ -540,6 +558,7 @@ export function finishActiveWorkout(options: {
     id: active.id,
     name: active.name.trim() || 'Workout',
     routineId: active.routineId,
+    splitSlotIndex: active.splitSlotIndex,
     startedAt: active.startedAt,
     completedAt,
     durationSec,
@@ -589,6 +608,7 @@ export function finishActiveWorkout(options: {
     workouts: [savedSession, ...clientData.workouts],
     routines: updatedRoutines,
     activeWorkout: null,
+    nextSplitSlotIndex: null,
   });
 
   return { savedSession, prs };
@@ -775,6 +795,14 @@ export function duplicateRoutine(routineId: string): WorkoutRoutine | null {
 }
 
 export function deleteRoutine(routineId: string) {
+  const nextOverrides: Record<string, DailySplitOverride> = {};
+  for (const [dateKey, ov] of Object.entries(
+    clientData.dailySplitOverrides ?? {}
+  )) {
+    if (ov.routineId !== routineId) {
+      nextOverrides[dateKey] = ov;
+    }
+  }
   void persistState({
     ...clientData,
     routines: clientData.routines.filter((r) => r.id !== routineId),
@@ -783,6 +811,7 @@ export function deleteRoutine(routineId: string) {
         ? { ...entry, routineId: null, label: entry.label ?? 'Rest Day' }
         : entry
     ),
+    dailySplitOverrides: nextOverrides,
   });
 }
 
@@ -802,6 +831,58 @@ export function updateWeeklySplitDay(
           }
         : entry
     ),
+    nextSplitSlotIndex: null,
+  });
+}
+
+export function setDailySplitOverride(
+  dateKey: string,
+  routineId: string | null,
+  label?: string
+) {
+  const cutoffMs = Date.now() - 21 * 24 * 60 * 60 * 1000;
+  const pruned: Record<string, DailySplitOverride> = {};
+  for (const [k, v] of Object.entries(clientData.dailySplitOverrides ?? {})) {
+    const t = Date.parse(`${k}T00:00:00`);
+    if (Number.isNaN(t) || t >= cutoffMs) {
+      pruned[k] = v;
+    }
+  }
+  pruned[dateKey] = {
+    routineId,
+    label: routineId ? undefined : label?.trim() || 'Rest Day',
+  };
+  void persistState({
+    ...clientData,
+    dailySplitOverrides: pruned,
+  });
+}
+
+export function clearDailySplitOverride(dateKey: string) {
+  if (!clientData.dailySplitOverrides?.[dateKey]) return;
+  const nextOverrides = { ...clientData.dailySplitOverrides };
+  delete nextOverrides[dateKey];
+  void persistState({
+    ...clientData,
+    dailySplitOverrides: nextOverrides,
+  });
+}
+
+export function setSplitScheduleMode(mode: SplitScheduleMode) {
+  void persistState({
+    ...clientData,
+    nextSplitSlotIndex: null,
+    preferences: {
+      ...clientData.preferences,
+      splitMode: mode,
+    },
+  });
+}
+
+export function setNextSplitSlotIndex(slotIndex: number | null) {
+  void persistState({
+    ...clientData,
+    nextSplitSlotIndex: slotIndex,
   });
 }
 

@@ -131,10 +131,18 @@ export interface WorkoutPRRecord {
   achievedAt: string;
 }
 
+export type SplitScheduleMode = 'rolling' | 'fixed';
+
+export interface DailySplitOverride {
+  routineId: string | null;
+  label?: string;
+}
+
 export interface WorkoutSession {
   id: string;
   name: string;
   routineId?: string;
+  splitSlotIndex?: number;
   startedAt: string;
   completedAt?: string;
   durationSec: number;
@@ -149,6 +157,7 @@ export interface ActiveWorkoutState {
   id: string;
   name: string;
   routineId?: string;
+  splitSlotIndex?: number;
   startedAt: string;
   notes?: string;
   exercises: WorkoutExerciseLog[];
@@ -228,6 +237,7 @@ export interface FitnessPreferences {
   showRpeColumn: boolean;
   weeklyWorkoutGoal: number;
   weekStartsOn: DayOfWeekKey;
+  splitMode?: SplitScheduleMode;
   barbellWeightKg: number;
   barbellWeightLbs: number;
   availablePlatesKg: number[];
@@ -240,6 +250,8 @@ export interface FitnessStoreData {
   exercises: Exercise[];
   routines: WorkoutRoutine[];
   weeklySplit: WeeklySplitEntry[];
+  dailySplitOverrides?: Record<string, DailySplitOverride>;
+  nextSplitSlotIndex?: number | null;
   workouts: WorkoutSession[];
   activeWorkout: ActiveWorkoutState | null;
   cardioLogs: CardioLog[];
@@ -324,6 +336,7 @@ export const DEFAULT_FITNESS_PREFERENCES: FitnessPreferences = {
   showRpeColumn: false,
   weeklyWorkoutGoal: 5,
   weekStartsOn: 1,
+  splitMode: 'rolling',
   barbellWeightKg: 20,
   barbellWeightLbs: 45,
   availablePlatesKg: DEFAULT_PLATES_KG,

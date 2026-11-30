@@ -1,6 +1,7 @@
 import {
   MUSCLE_GROUPS,
   type CardioLog,
+  type DailySplitOverride,
   type DayOfWeekKey,
   type DistanceUnit,
   type Exercise,
@@ -9,7 +10,9 @@ import {
   type LoggedSet,
   type MuscleGroup,
   type PRKind,
+  type SplitScheduleMode,
   type WeightUnit,
+  type WeeklySplitEntry,
   type WorkoutExerciseLog,
   type WorkoutPRRecord,
   type WorkoutRoutine,
@@ -429,9 +432,370 @@ export function calculatePlatesPerSide(
   };
 }
 
+export const ORDERED_SPLIT_DAYS: DayOfWeekKey[] = [1, 2, 3, 4, 5, 6, 0];
+
+function shiftIsoDateKey(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
+  const yr = dt.getFullYear();
+  const mo = String(dt.getMonth() + 1).padStart(2, '0');
+  const da = String(dt.getDate()).padStart(2, '0');
+  return `${yr}-${mo}-${da}`;
+}
+
+function diffIsoDateDays(fromIso: string, toIso: string): number {
+  const [y1, m1, d1] = fromIso.split('-').map(Number);
+  const [y2, m2, d2] = toIso.split('-').map(Number);
+  const t1 = Date.UTC(y1, (m1 || 1) - 1, d1 || 1);
+  const t2 = Date.UTC(y2, (m2 || 1) - 1, d2 || 1);
+  return Math.round((t2 - t1) / 86400000);
+}
+
+export function getShortRoutineLabel(
+  routine: WorkoutRoutine | null,
+  fallbackLabel?: string
+): string {
+  if (!routine) {
+    if (!fallbackLabel || /rest/i.test(fallbackLabel)) return 'Rest';
+    return fallbackLabel.slice(0, 8);
+  }
+  const base = routine.name.split('(')[0].trim();
+  const lower = base.toLowerCase();
+  if (lower.startsWith('push')) return 'Push';
+  if (lower.startsWith('pull')) return 'Pull';
+  if (lower.startsWith('leg')) return 'Legs';
+  if (lower.startsWith('upper')) return 'Upper';
+  if (lower.startsWith('lower')) return 'Lower';
+  if (lower.startsWith('full')) return 'Full';
+  return base.length > 9 ? `${base.slice(0, 8)}…` : base;
+}
+
+export interface SplitCycleSlotStatus {
+  slotIndex: number;
+  day: DayOfWeekKey;
+  routine: WorkoutRoutine | null;
+  label: string;
+  shortLabel: string;
+  isRest: boolean;
+  completedInCycle: boolean;
+  isTodayTarget: boolean;
+  isNextQueued: boolean;
+}
+
+export interface MissedSplitWorkout {
+  dateKey: string;
+  dayOfWeek: DayOfWeekKey;
+  slotIndex: number;
+  routine: WorkoutRoutine;
+}
+
+export interface TodaySplitResolution {
+  mode: SplitScheduleMode;
+  dayOfWeek: DayOfWeekKey;
+  routine: WorkoutRoutine | null;
+  splitLabel: string;
+  targetSlotIndex: number | null;
+  planSource: 'override' | 'rolling' | 'fixed' | 'manual_queue';
+  hasOverride: boolean;
+  nextRoutine: WorkoutRoutine | null;
+  nextSlotIndex: number | null;
+  nextLabel: string;
+  todayWorkouts: WorkoutSession[];
+  lastSplitWorkout: {
+    workout: WorkoutSession;
+    routineName: string;
+    dateKey: string;
+    daysAgo: number;
+    slotIndex: number;
+  } | null;
+  missedWorkouts: MissedSplitWorkout[];
+  cycleSlots: SplitCycleSlotStatus[];
+}
+
+export function resolveTodaySplitPlan(params: {
+  routines: WorkoutRoutine[];
+  weeklySplit: WeeklySplitEntry[];
+  workouts: WorkoutSession[];
+  todayIso: string;
+  mode?: SplitScheduleMode;
+  dailySplitOverrides?: Record<string, DailySplitOverride>;
+  nextSplitSlotIndex?: number | null;
+}): TodaySplitResolution {
+  const {
+    routines,
+    weeklySplit,
+    workouts,
+    todayIso,
+    mode = 'rolling',
+    dailySplitOverrides = {},
+    nextSplitSlotIndex = null,
+  } = params;
+
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const todayDow = dt.getDay() as DayOfWeekKey;
+
+  const routineMap = new Map(routines.map((r) => [r.id, r]));
+  const orderedSlots = ORDERED_SPLIT_DAYS.map((day, slotIndex) => {
+    const entry = weeklySplit.find((s) => s.day === day);
+    const routine = entry?.routineId
+      ? routineMap.get(entry.routineId) ?? null
+      : null;
+    const label = routine ? routine.name : entry?.label ?? 'Rest Day';
+    return {
+      slotIndex,
+      day,
+      routine,
+      label,
+      shortLabel: getShortRoutineLabel(routine, label),
+      isRest: !routine,
+    };
+  });
+
+  const sortedWorkouts = [...workouts].sort((a, b) =>
+    (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+  );
+  const todayWorkouts = sortedWorkouts.filter(
+    (w) => toLocalDateKey(w.completedAt ?? w.startedAt) === todayIso
+  );
+
+  const matchSlotForWorkout = (w: WorkoutSession): number | null => {
+    if (
+      typeof w.splitSlotIndex === 'number' &&
+      w.splitSlotIndex >= 0 &&
+      w.splitSlotIndex < orderedSlots.length
+    ) {
+      const slot = orderedSlots[w.splitSlotIndex];
+      if (!w.routineId || slot.routine?.id === w.routineId) {
+        return w.splitSlotIndex;
+      }
+    }
+    if (!w.routineId) return null;
+    const wDate = new Date(w.completedAt ?? w.startedAt);
+    const wDow = wDate.getDay() as DayOfWeekKey;
+    const exactDaySlot = orderedSlots.find(
+      (s) => s.day === wDow && s.routine?.id === w.routineId
+    );
+    if (exactDaySlot) return exactDaySlot.slotIndex;
+    const anySlot = orderedSlots.find((s) => s.routine?.id === w.routineId);
+    return anySlot ? anySlot.slotIndex : null;
+  };
+
+  let lastSplitWorkout: TodaySplitResolution['lastSplitWorkout'] = null;
+  for (const w of sortedWorkouts) {
+    const slotIdx = matchSlotForWorkout(w);
+    if (slotIdx !== null) {
+      const dateKey = toLocalDateKey(w.completedAt ?? w.startedAt);
+      lastSplitWorkout = {
+        workout: w,
+        routineName:
+          orderedSlots[slotIdx]?.routine?.name ?? w.name,
+        dateKey,
+        daysAgo: Math.max(0, diffIsoDateDays(dateKey, todayIso)),
+        slotIndex: slotIdx,
+      };
+      break;
+    }
+  }
+
+  const firstTrainingIdx = orderedSlots.findIndex((s) => !s.isRest);
+  const fixedSlotIdx = orderedSlots.findIndex((s) => s.day === todayDow);
+
+  // Rolling slot calculation: advances past any Rest slots satisfied by elapsed rest days
+  let rollingSlotIdx = firstTrainingIdx >= 0 ? firstTrainingIdx : 0;
+  if (lastSplitWorkout) {
+    let cursor = (lastSplitWorkout.slotIndex + 1) % orderedSlots.length;
+    let restCredit = Math.max(0, lastSplitWorkout.daysAgo - 1);
+    for (let step = 0; step < orderedSlots.length; step++) {
+      const slot = orderedSlots[cursor];
+      if (slot.isRest && restCredit > 0) {
+        restCredit -= 1;
+        cursor = (cursor + 1) % orderedSlots.length;
+      } else {
+        break;
+      }
+    }
+    rollingSlotIdx = cursor;
+  }
+
+  const todayOverride = dailySplitOverrides[todayIso];
+  const hasOverride = todayOverride !== undefined;
+
+  let targetSlotIndex: number | null = null;
+  let targetRoutine: WorkoutRoutine | null = null;
+  let splitLabel = 'Rest Day';
+  let planSource: TodaySplitResolution['planSource'] =
+    mode === 'rolling' ? 'rolling' : 'fixed';
+
+  if (hasOverride) {
+    planSource = 'override';
+    if (todayOverride.routineId) {
+      targetRoutine = routineMap.get(todayOverride.routineId) ?? null;
+      splitLabel = targetRoutine?.name ?? 'Workout';
+      const matchingSlot = orderedSlots.find(
+        (s) => s.routine?.id === todayOverride.routineId
+      );
+      targetSlotIndex = matchingSlot ? matchingSlot.slotIndex : null;
+    } else {
+      targetRoutine = null;
+      splitLabel = todayOverride.label ?? 'Rest Day';
+      targetSlotIndex = null;
+    }
+  } else if (
+    mode === 'rolling' &&
+    nextSplitSlotIndex !== null &&
+    nextSplitSlotIndex >= 0 &&
+    nextSplitSlotIndex < orderedSlots.length
+  ) {
+    planSource = 'manual_queue';
+    targetSlotIndex = nextSplitSlotIndex;
+    targetRoutine = orderedSlots[nextSplitSlotIndex].routine;
+    splitLabel = orderedSlots[nextSplitSlotIndex].label;
+  } else if (mode === 'rolling') {
+    planSource = 'rolling';
+    targetSlotIndex = rollingSlotIdx;
+    targetRoutine = orderedSlots[rollingSlotIdx]?.routine ?? null;
+    splitLabel = orderedSlots[rollingSlotIdx]?.label ?? 'Rest Day';
+  } else {
+    planSource = 'fixed';
+    targetSlotIndex = fixedSlotIdx >= 0 ? fixedSlotIdx : null;
+    targetRoutine =
+      targetSlotIndex !== null
+        ? orderedSlots[targetSlotIndex]?.routine ?? null
+        : null;
+    splitLabel =
+      targetSlotIndex !== null
+        ? orderedSlots[targetSlotIndex]?.label ?? 'Rest Day'
+        : 'Rest Day';
+  }
+
+  // Compute Next Up after today / after rest
+  let nextSlotIndex: number | null = null;
+  if (todayWorkouts.length > 0 && lastSplitWorkout?.dateKey === todayIso) {
+    nextSlotIndex =
+      (lastSplitWorkout.slotIndex + 1) % orderedSlots.length;
+  } else if (!targetRoutine) {
+    const startCursor =
+      ((targetSlotIndex ?? (fixedSlotIdx >= 0 ? fixedSlotIdx : 0)) + 1) %
+      orderedSlots.length;
+    for (let step = 0; step < orderedSlots.length; step++) {
+      const idx = (startCursor + step) % orderedSlots.length;
+      if (!orderedSlots[idx].isRest) {
+        nextSlotIndex = idx;
+        break;
+      }
+    }
+  } else if (targetSlotIndex !== null) {
+    nextSlotIndex = (targetSlotIndex + 1) % orderedSlots.length;
+  } else {
+    nextSlotIndex = rollingSlotIdx;
+  }
+
+  const nextSlot =
+    nextSlotIndex !== null ? orderedSlots[nextSlotIndex] ?? null : null;
+  const nextRoutine = nextSlot?.routine ?? null;
+  const nextLabel = nextSlot?.label ?? 'Rest Day';
+
+  // Missed workouts check (last 3 days)
+  const workoutsByDate = new Map<string, WorkoutSession[]>();
+  for (const w of sortedWorkouts) {
+    const key = toLocalDateKey(w.completedAt ?? w.startedAt);
+    const arr = workoutsByDate.get(key) ?? [];
+    arr.push(w);
+    workoutsByDate.set(key, arr);
+  }
+
+  const missedWorkouts: MissedSplitWorkout[] = [];
+  if (mode === 'fixed') {
+    for (let offset = 1; offset <= 3; offset++) {
+      const dateKey = shiftIsoDateKey(todayIso, -offset);
+      const ov = dailySplitOverrides[dateKey];
+      if (ov) continue; // Explicitly handled/skipped/rested
+      if ((workoutsByDate.get(dateKey) ?? []).length > 0) continue;
+
+      const [py, pm, pd] = dateKey.split('-').map(Number);
+      const pDow = new Date(py, (pm || 1) - 1, pd || 1).getDay() as DayOfWeekKey;
+      const slot = orderedSlots.find((s) => s.day === pDow);
+      if (!slot?.routine) continue;
+
+      // Skip alert if user already made up this routine after that missed date
+      const madeUpLater = sortedWorkouts.some((w) => {
+        const wKey = toLocalDateKey(w.completedAt ?? w.startedAt);
+        return wKey > dateKey && w.routineId === slot.routine?.id;
+      });
+      if (!madeUpLater) {
+        missedWorkouts.push({
+          dateKey,
+          dayOfWeek: pDow,
+          slotIndex: slot.slotIndex,
+          routine: slot.routine,
+        });
+      }
+    }
+  }
+
+  // Current cycle completed markers
+  const cycleAnchorSlot = firstTrainingIdx >= 0 ? firstTrainingIdx : 0;
+  let anchorDateKey: string | null = null;
+  for (const w of sortedWorkouts) {
+    const wKey = toLocalDateKey(w.completedAt ?? w.startedAt);
+    const daysBack = diffIsoDateDays(wKey, todayIso);
+    if (daysBack > 10) break;
+    if (matchSlotForWorkout(w) === cycleAnchorSlot) {
+      if (!(daysBack >= 6 && targetSlotIndex === cycleAnchorSlot)) {
+        anchorDateKey = wKey;
+      }
+      break;
+    }
+  }
+
+  const completedSlotIndexesInCycle = new Set<number>();
+  const completedRoutineIdsInCycle = new Set<string>();
+  const cycleCutoff = anchorDateKey ?? shiftIsoDateKey(todayIso, -5);
+  for (const w of sortedWorkouts) {
+    const wKey = toLocalDateKey(w.completedAt ?? w.startedAt);
+    if (wKey < cycleCutoff) break;
+    const slotIdx = matchSlotForWorkout(w);
+    if (slotIdx !== null) completedSlotIndexesInCycle.add(slotIdx);
+    if (w.routineId) completedRoutineIdsInCycle.add(w.routineId);
+  }
+
+  const cycleSlots: SplitCycleSlotStatus[] = orderedSlots.map((slot) => ({
+    slotIndex: slot.slotIndex,
+    day: slot.day,
+    routine: slot.routine,
+    label: slot.label,
+    shortLabel: slot.shortLabel,
+    isRest: slot.isRest,
+    completedInCycle:
+      !slot.isRest &&
+      (completedSlotIndexesInCycle.has(slot.slotIndex) ||
+        (slot.routine ? completedRoutineIdsInCycle.has(slot.routine.id) : false)),
+    isTodayTarget: targetSlotIndex === slot.slotIndex,
+    isNextQueued: nextSlotIndex === slot.slotIndex,
+  }));
+
+  return {
+    mode,
+    dayOfWeek: todayDow,
+    routine: targetRoutine,
+    splitLabel,
+    targetSlotIndex,
+    planSource,
+    hasOverride,
+    nextRoutine,
+    nextSlotIndex,
+    nextLabel,
+    todayWorkouts,
+    lastSplitWorkout,
+    missedWorkouts,
+    cycleSlots,
+  };
+}
+
 export function getPlannedRoutineForToday(
   routines: WorkoutRoutine[],
-  weeklySplit: { day: DayOfWeekKey; routineId: string | null; label?: string }[],
+  weeklySplit: WeeklySplitEntry[],
   todayIso: string
 ): {
   routine: WorkoutRoutine | null;

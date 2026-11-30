@@ -16,6 +16,7 @@ import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import {
   duplicateRoutine,
+  setSplitScheduleMode,
   startWorkoutFromRoutine,
   updateWeeklySplitDay,
 } from '../storage/store';
@@ -166,8 +167,49 @@ export function RoutinesSection({
           Weekly Split Planner
         </Text>
         <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-          Tap any day to assign a routine or rest day
+          Tap any slot to assign a routine or rest day. Switch between Rolling Cycle (adapts when you miss or swap a day) and Fixed Weekdays.
         </Text>
+        <View
+          style={[
+            styles.modeTrack,
+            {
+              backgroundColor: theme.bgSecondary,
+              borderColor: theme.borderSecondary,
+            },
+          ]}
+        >
+          {(['rolling', 'fixed'] as const).map((modeOption) => {
+            const active =
+              (data.preferences.splitMode ?? 'rolling') === modeOption;
+            return (
+              <Pressable
+                key={modeOption}
+                onPress={() => setSplitScheduleMode(modeOption)}
+                style={[
+                  styles.modeBtn,
+                  active && {
+                    backgroundColor: theme.bgPrimary,
+                    borderColor: theme.borderPrimary,
+                    borderWidth: 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.modeBtnText,
+                    {
+                      color: active ? theme.textPrimary : theme.textTertiary,
+                    },
+                  ]}
+                >
+                  {modeOption === 'rolling'
+                    ? 'Rolling Cycle'
+                    : 'Fixed Weekdays'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <View style={{ gap: Space.xs }}>
           {ORDERED_DAYS.map((dayKey) => {
             const entry = data.weeklySplit.find((d) => d.day === dayKey);
@@ -355,5 +397,22 @@ const styles = StyleSheet.create({
   },
   modalBox: {
     gap: Space.md,
+  },
+  modeTrack: {
+    flexDirection: 'row',
+    gap: Space.xs,
+    padding: 4,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+  },
+  modeBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
