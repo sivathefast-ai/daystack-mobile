@@ -1,98 +1,441 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  ArrowRight,
+  CheckSquare,
+  Dumbbell,
+  FileText,
+  Plus,
+  Sparkles,
+  Wallet,
+} from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { SmartEntryBar } from '@/components/smart-ai/SmartEntryBar';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { MetricCard } from '@/components/ui/MetricCard';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { FinanceIcon } from '@/features/expense-tracker/components/FinanceIcon';
+import { TransactionSheetModal } from '@/features/expense-tracker/components/TransactionSheetModal';
+import {
+  loadSampleProfileData,
+  togglePrivacyMode,
+  useFinanceState,
+} from '@/features/expense-tracker/storage/store';
+import {
+  computeDashboardMetrics,
+  formatMoney,
+  resolveCategory,
+} from '@/features/expense-tracker/utils/finance';
+import { getCurrentMonthKey } from '@/lib/format';
+import { useDaystackTheme } from '@/theme/ThemeProvider';
+import { Palette, Radius, Space } from '@/theme/tokens';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+const UPCOMING_MODULES = [
+  {
+    id: 'fitness',
+    name: 'Fitness & Workouts',
+    desc: 'Workout logging, routines, streaks & volume progress.',
+    icon: Dumbbell,
+    color: 'success' as const,
+  },
+  {
+    id: 'todo',
+    name: 'To-Do, Habits & Focus',
+    desc: 'My Day planner, hobbies & Pomodoro focus timer.',
+    icon: CheckSquare,
+    color: 'blue' as const,
+  },
+  {
+    id: 'notes',
+    name: 'Notes & Knowledge Base',
+    desc: 'Offline Markdown notes, checklists & wiki-links.',
+    icon: FileText,
+    color: 'purple' as const,
+  },
+];
+
+export default function HubHomeScreen() {
+  const router = useRouter();
+  const { theme } = useDaystackTheme();
+  const { activeProfile, data, isHydrated } = useFinanceState();
+  const monthKey = getCurrentMonthKey();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+
+  const metrics = useMemo(
+    () => computeDashboardMetrics(data, monthKey),
+    [data, monthKey]
   );
-}
 
-export default function HomeScreen() {
+  const recentTxs = useMemo(
+    () =>
+      [...data.transactions]
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 4),
+    [data.transactions]
+  );
+
+  const { currency, privacyMode } = data.preferences;
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.safe, { backgroundColor: theme.bgSecondary }]}
+    >
+      <ScreenHeader
+        title="Daystack"
+        subtitle="Personal utility hub"
+        privacyMode={privacyMode}
+        onTogglePrivacy={togglePrivacyMode}
+      />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Welcome Hero Card */}
+        <Card style={styles.heroCard} padding="lg">
+          <View style={styles.heroTop}>
+            <Badge label="1 Active Utility" color="brand" size="sm" dot />
+            <Badge label={`${activeProfile.name} Profile`} color={activeProfile.color} size="sm" />
+          </View>
+          <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
+            Welcome to Daystack
+          </Text>
+          <Text style={[styles.heroSubtitle, { color: theme.textTertiary }]}>
+            Offline-first mobile workspace built with the Daystack design system. Expense Tracker is live — more modules coming next.
+          </Text>
+          <View style={styles.heroActions}>
+            <Button
+              label="Log Expense"
+              hierarchy="primary"
+              onPress={() => setQuickAddOpen(true)}
+              iconLeading={<Plus size={16} color={Palette.white} />}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Open Tracker"
+              hierarchy="secondary-gray"
+              onPress={() => router.push('/expenses')}
+              iconTrailing={<ArrowRight size={15} color={theme.textSecondary} />}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </Card>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+        {/* Smart AI Quick Log */}
+        <SmartEntryBar />
+
+        {/* Live Finance Snapshot */}
+        <View style={styles.kpiRow}>
+          <MetricCard
+            style={{ flex: 1 }}
+            label="Net Worth"
+            value={
+              isHydrated
+                ? formatMoney(metrics.netWorth, currency, privacyMode, true)
+                : '—'
+            }
+            supportingText={`${data.accounts.length} account(s)`}
+            icon={<Wallet size={16} color={theme.fgBrandPrimary} />}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
+          <MetricCard
+            style={{ flex: 1 }}
+            label="Month Spend"
+            value={
+              isHydrated
+                ? formatMoney(metrics.monthExpense, currency, privacyMode, true)
+                : '—'
+            }
+            supportingText={`${metrics.monthTransactionCount} tx this month`}
           />
-        </ThemedView>
+        </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+        {/* Utilities Section */}
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionHeading, { color: theme.textPrimary }]}>
+            Your Utilities
+          </Text>
+
+          {/* Active: Expense Tracker */}
+          <Pressable onPress={() => router.push('/expenses')}>
+            <Card
+              style={[
+                styles.moduleCard,
+                { borderColor: theme.utility.brand.border },
+              ]}
+            >
+              <View style={styles.moduleLeft}>
+                <View
+                  style={[
+                    styles.moduleIcon,
+                    {
+                      backgroundColor: theme.utility.brand.bg,
+                      borderColor: theme.utility.brand.border,
+                    },
+                  ]}
+                >
+                  <Wallet size={20} color={theme.utility.brand.text} />
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={styles.titleBadgeRow}>
+                    <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
+                      Money & Expense Tracker
+                    </Text>
+                    <Badge label="Active" color="success" size="sm" dot />
+                  </View>
+                  <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                    Accounts, ledger, budgets, savings goals, recurring bills & loans.
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={18} color={theme.utility.brand.text} />
+            </Card>
+          </Pressable>
+
+          {/* Planned Modules */}
+          {UPCOMING_MODULES.map((mod) => {
+            const Icon = mod.icon;
+            const util = theme.utility[mod.color];
+            return (
+              <Card key={mod.id} style={[styles.moduleCard, { opacity: 0.78 }]}>
+                <View style={styles.moduleLeft}>
+                  <View
+                    style={[
+                      styles.moduleIcon,
+                      { backgroundColor: util.bg, borderColor: util.border },
+                    ]}
+                  >
+                    <Icon size={20} color={util.text} />
+                  </View>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View style={styles.titleBadgeRow}>
+                      <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
+                        {mod.name}
+                      </Text>
+                      <Badge label="Next" color="gray" size="sm" />
+                    </View>
+                    <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                      {mod.desc}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+
+        {/* Recent Activity Preview */}
+        <Card style={styles.recentCard}>
+          <View style={styles.recentHeader}>
+            <Text style={[styles.sectionHeading, { color: theme.textPrimary }]}>
+              Recent Activity
+            </Text>
+            <Pressable onPress={() => router.push('/expenses')}>
+              <Text style={[styles.linkText, { color: theme.textBrandSecondary }]}>
+                Open Ledger
+              </Text>
+            </Pressable>
+          </View>
+
+          {recentTxs.length === 0 ? (
+            <View style={{ gap: Space.md, alignItems: 'flex-start' }}>
+              <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                Your Expense Tracker ledger is empty. Load sample entries or add your first transaction.
+              </Text>
+              <Button
+                label="Load Sample Finance Data"
+                size="sm"
+                hierarchy="secondary-color"
+                onPress={loadSampleProfileData}
+                iconLeading={<Sparkles size={14} color={theme.utility.brand.text} />}
+              />
+            </View>
+          ) : (
+            <View style={{ gap: Space.sm }}>
+              {recentTxs.map((tx) => {
+                const cat = resolveCategory(data.categories, tx.categoryId);
+                const util = theme.utility[cat.badgeColor] ?? theme.utility.gray;
+                return (
+                  <View
+                    key={tx.id}
+                    style={[
+                      styles.txRow,
+                      {
+                        backgroundColor: theme.bgSecondary,
+                        borderColor: theme.borderSecondary,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.txIcon,
+                        { backgroundColor: util.bg, borderColor: util.border },
+                      ]}
+                    >
+                      <FinanceIcon name={cat.icon} size={14} color={util.text} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.txTitle, { color: theme.textPrimary }]}
+                      >
+                        {tx.title}
+                      </Text>
+                      <Text style={[styles.txMeta, { color: theme.textTertiary }]}>
+                        {cat.label} · {tx.date}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.txAmt,
+                        {
+                          color:
+                            tx.type === 'income'
+                              ? theme.textSuccessPrimary
+                              : theme.textPrimary,
+                        },
+                      ]}
+                    >
+                      {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
+                      {formatMoney(tx.amount, currency, privacyMode)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </Card>
+      </ScrollView>
+
+      <TransactionSheetModal
+        visible={quickAddOpen}
+        data={data}
+        editingTransaction={null}
+        onClose={() => setQuickAddOpen(false)}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safe: {
     flex: 1,
-    justifyContent: 'center',
+  },
+  content: {
+    padding: Space.xl,
+    gap: Space.xl,
+    paddingBottom: Space['4xl'],
+  },
+  heroCard: {
+    gap: Space.md,
+  },
+  heroTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Space.sm,
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  heroSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  heroActions: {
+    flexDirection: 'row',
+    gap: Space.md,
+    marginTop: Space.xs,
+  },
+  kpiRow: {
+    flexDirection: 'row',
+    gap: Space.md,
+  },
+  sectionBlock: {
+    gap: Space.md,
+  },
+  sectionHeading: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  moduleCard: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    justifyContent: 'space-between',
+    gap: Space.md,
   },
-  heroSection: {
+  moduleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.lg,
+    flex: 1,
+  },
+  moduleIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
   },
-  title: {
-    textAlign: 'center',
+  titleBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.sm,
+    flexWrap: 'wrap',
   },
-  code: {
-    textTransform: 'uppercase',
+  moduleName: {
+    fontSize: 14,
+    fontWeight: '700',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  moduleDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  recentCard: {
+    gap: Space.md,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  linkText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  txRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    paddingHorizontal: Space.md,
+    paddingVertical: Space.sm,
+  },
+  txIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  txTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  txMeta: {
+    fontSize: 11,
+  },
+  txAmt: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });
