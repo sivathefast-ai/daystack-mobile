@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ListOrdered,
   Plus,
+  Tags,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -22,12 +23,18 @@ import {
 import type { Transaction } from '../types/finance';
 import { computeDashboardMetrics } from '../utils/finance';
 import { AccountsSection } from './AccountsSection';
+import { CategoriesSection } from './CategoriesSection';
 import { OverviewSection } from './OverviewSection';
 import { PlanningAnalyticsSection } from './PlanningAnalyticsSection';
 import { TransactionSheetModal } from './TransactionSheetModal';
 import { TransactionsSection } from './TransactionsSection';
 
-type ExpenseSection = 'overview' | 'transactions' | 'accounts' | 'planning';
+type ExpenseSection =
+  | 'overview'
+  | 'transactions'
+  | 'accounts'
+  | 'categories'
+  | 'planning';
 
 const SECTIONS: {
   id: ExpenseSection;
@@ -37,6 +44,7 @@ const SECTIONS: {
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'transactions', label: 'Ledger', icon: ListOrdered },
   { id: 'accounts', label: 'Accounts', icon: Landmark },
+  { id: 'categories', label: 'Categories', icon: Tags },
   { id: 'planning', label: 'Plan & Stats', icon: BarChart3 },
 ];
 
@@ -182,6 +190,8 @@ export function ExpenseTrackerScreen() {
           />
         ) : section === 'accounts' ? (
           <AccountsSection data={data} metrics={metrics} />
+        ) : section === 'categories' ? (
+          <CategoriesSection data={data} />
         ) : (
           <PlanningAnalyticsSection data={data} />
         )}

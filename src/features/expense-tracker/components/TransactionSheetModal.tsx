@@ -1,4 +1,4 @@
-import { Calendar, Calculator, Trash2, X } from 'lucide-react-native';
+import { Calendar, Calculator, Plus, Trash2, X } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
@@ -33,6 +33,7 @@ import {
 } from '../types/finance';
 import { formatMoney, getSmartTitleSuggestions } from '../utils/finance';
 import { evaluateMathExpression } from '../utils/math-eval';
+import { CategoryModal } from './CategoryModal';
 import { FinanceIcon } from './FinanceIcon';
 
 interface TransactionSheetModalProps {
@@ -85,6 +86,7 @@ function TransactionSheetBody({
   const [mathKeyboard, setMathKeyboard] = useState(false);
   const [date, setDate] = useState(editingTransaction?.date ?? getTodayIsoDate());
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [catModalOpen, setCatModalOpen] = useState(false);
   const [accountId, setAccountId] = useState(
     editingTransaction?.accountId ?? defAcc
   );
@@ -514,6 +516,26 @@ function TransactionSheetBody({
                     </Pressable>
                   );
                 })}
+                <Pressable
+                  onPress={() => setCatModalOpen(true)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: theme.utility.brand.bg,
+                      borderColor: theme.utility.brand.border,
+                    },
+                  ]}
+                >
+                  <Plus size={14} color={theme.utility.brand.text} />
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: theme.utility.brand.text },
+                    ]}
+                  >
+                    New
+                  </Text>
+                </Pressable>
               </View>
             </View>
           )}
@@ -666,6 +688,16 @@ function TransactionSheetBody({
         selectedDate={date}
         onSelect={setDate}
         onClose={() => setCalendarOpen(false)}
+      />
+
+      <CategoryModal
+        visible={catModalOpen}
+        editingCategory={null}
+        defaultKind={type === 'income' ? 'income' : 'expense'}
+        onSaved={(catId) => {
+          if (catId) setCategoryId(catId);
+        }}
+        onClose={() => setCatModalOpen(false)}
       />
     </KeyboardAvoidingView>
   );

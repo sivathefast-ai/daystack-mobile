@@ -97,10 +97,11 @@ export function AccountsSection({
   };
 
   const openEditAcc = (acc: Account) => {
+    const liveBalance = metrics.accountBalances[acc.id] ?? acc.initialBalance;
     setEditingAcc(acc);
     setAccName(acc.name);
     setAccKind(acc.kind);
-    setAccBalance(String(acc.initialBalance));
+    setAccBalance(String(liveBalance));
     setAccIncludeNetWorth(acc.includeInNetWorth);
     setAccModal(true);
   };
@@ -147,13 +148,19 @@ export function AccountsSection({
     if (!accName.trim()) return;
     const meta = ACCOUNT_KIND_META[accKind];
     const num = Number(accBalance);
-    const initialBalance = Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
+    const enteredBalance = Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
 
     if (editingAcc) {
+      const currentComputed =
+        metrics.accountBalances[editingAcc.id] ?? editingAcc.initialBalance;
+      const txDelta = currentComputed - editingAcc.initialBalance;
+      const nextInitialBalance =
+        Math.round((enteredBalance - txDelta) * 100) / 100;
+
       updateAccount(editingAcc.id, {
         name: accName.trim(),
         kind: accKind,
-        initialBalance,
+        initialBalance: nextInitialBalance,
         currency: editingAcc.currency,
         color: accKind === editingAcc.kind ? editingAcc.color : meta.defaultColor,
         icon: accKind === editingAcc.kind ? editingAcc.icon : meta.defaultIcon,
@@ -164,7 +171,7 @@ export function AccountsSection({
       addAccount({
         name: accName.trim(),
         kind: accKind,
-        initialBalance,
+        initialBalance: enteredBalance,
         currency,
         color: meta.defaultColor,
         icon: meta.defaultIcon,
@@ -525,10 +532,17 @@ export function AccountsSection({
               })}
             </ScrollView>
             <Input
-              label="Initial Balance"
-              keyboardType="decimal-pad"
+              label={editingAcc ? 'Current Balance' : 'Initial Balance'}
+              keyboardType={
+                Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'
+              }
               value={accBalance}
               onChangeText={setAccBalance}
+              hint={
+                editingAcc
+                  ? 'Updates your live balance while keeping past transaction history intact.'
+                  : undefined
+              }
             />
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>

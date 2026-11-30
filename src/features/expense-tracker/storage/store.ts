@@ -522,11 +522,30 @@ export function addCategory(input: {
   kind: 'expense' | 'income';
   badgeColor: BadgeColor;
   icon: FinanceIconName;
-}): void {
-  const meta = COLOR_OPTIONS.find((c) => c.color === input.badgeColor) ?? COLOR_OPTIONS[0];
+}): { ok: true; category: FinanceCategory } | { ok: false; error: string } {
+  const trimmed = input.label.trim();
+  if (!trimmed) return { ok: false, error: 'Category name is required.' };
+
+  const current =
+    clientState.dataByProfile[clientState.activeProfileId]?.categories ?? [];
+  if (
+    current.some(
+      (c) =>
+        c.kind === input.kind &&
+        c.label.toLowerCase() === trimmed.toLowerCase()
+    )
+  ) {
+    return {
+      ok: false,
+      error: `Category "${trimmed}" already exists for ${input.kind}.`,
+    };
+  }
+
+  const meta =
+    COLOR_OPTIONS.find((c) => c.color === input.badgeColor) ?? COLOR_OPTIONS[0];
   const cat: FinanceCategory = {
     id: createId('cat'),
-    label: input.label.trim(),
+    label: trimmed,
     kind: input.kind,
     badgeColor: input.badgeColor,
     barColorVar: meta.barColorVar,
@@ -535,13 +554,85 @@ export function addCategory(input: {
     isCustom: true,
   };
   updateActiveProfileData((d) => ({ ...d, categories: [...d.categories, cat] }));
+  return { ok: true, category: cat };
+}
+
+export function updateCategoryItem(
+  categoryId: string,
+  updates: {
+    label?: string;
+    kind?: 'expense' | 'income';
+    badgeColor?: BadgeColor;
+    icon?: FinanceIconName;
+  }
+): { ok: true } | { ok: false; error: string } {
+  const current =
+    clientState.dataByProfile[clientState.activeProfileId]?.categories ?? [];
+  const target = current.find((c) => c.id === categoryId);
+  if (!target) return { ok: false, error: 'Category not found.' };
+
+  const nextLabel =
+    updates.label !== undefined ? updates.label.trim() : target.label;
+  if (!nextLabel) return { ok: false, error: 'Category name is required.' };
+
+  const nextKind =
+    target.isCustom && updates.kind ? updates.kind : target.kind;
+
+  if (
+    current.some(
+      (c) =>
+        c.id !== categoryId &&
+        c.kind === nextKind &&
+        c.label.toLowerCase() === nextLabel.toLowerCase()
+    )
+  ) {
+    return {
+      ok: false,
+      error: `Category "${nextLabel}" already exists for ${nextKind}.`,
+    };
+  }
+
+  const nextColor = updates.badgeColor ?? target.badgeColor;
+  const meta = COLOR_OPTIONS.find((c) => c.color === nextColor);
+
+  updateActiveProfileData((d) => ({
+    ...d,
+    categories: d.categories.map((c) =>
+      c.id === categoryId
+        ? {
+            ...c,
+            label: nextLabel,
+            kind: nextKind,
+            badgeColor: nextColor,
+            barColorVar: meta?.barColorVar ?? c.barColorVar,
+            icon: updates.icon ?? c.icon,
+          }
+        : c
+    ),
+  }));
+  return { ok: true };
 }
 
 export function deleteCategoryItem(id: string): void {
-  updateActiveProfileData((d) => ({
-    ...d,
-    categories: d.categories.filter((c) => c.id !== id || !c.isCustom),
-  }));
+  if (id === 'other' || id === 'other-income') return;
+  updateActiveProfileData((d) => {
+    const target = d.categories.find((c) => c.id === id);
+    if (!target || !target.isCustom) return d;
+    const fallbackId = target.kind === 'income' ? 'other-income' : 'other';
+    return {
+      ...d,
+      categories: d.categories.filter((c) => c.id !== id),
+      transactions: d.transactions.map((tx) =>
+        tx.categoryId === id
+          ? { ...tx, categoryId: fallbackId, subCategoryId: undefined }
+          : tx
+      ),
+      budgets: d.budgets.map((b) => ({
+        ...b,
+        categoryIds: b.categoryIds.filter((catId) => catId !== id),
+      })),
+    };
+  });
 }
 
 export function addLabelTag(name: string, color: BadgeColor = 'brand'): LabelTag | null {
