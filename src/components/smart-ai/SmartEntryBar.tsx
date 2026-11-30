@@ -25,6 +25,16 @@ import {
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
 import type { TransactionType } from '@/features/expense-tracker/types/finance';
+import {
+  saveSmartWorkoutBatch,
+  useFitnessState,
+} from '@/features/fitness-tracker/storage/store';
+import { createNote } from '@/features/notes-knowledge-base/storage/store';
+import {
+  addTask,
+  getTodoStoreSnapshotData,
+} from '@/features/todo-hobby-tracker/storage/store';
+import type { TaskPriority } from '@/features/todo-hobby-tracker/types/tracker';
 import { getTodayIsoDate } from '@/lib/format';
 import {
   analyzeSmartEntry,
@@ -41,15 +51,28 @@ import {
   type SmartExpenseCategory,
   type SmartModelOption,
   type SmartParsedItem,
+  type SmartWorkoutMuscle,
 } from '@/lib/smart-entry-parser';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 
 const EXAMPLE_PROMPTS = [
   'coffee 30, petrol 300',
-  'Spent Rs.450 at Swiggy via UPI',
-  'Salary credited 4200',
-  'ATM withdrawal 150 transfer',
+  'Bench Press 3x8 80kg',
+  'todo: Renew gym membership p2 today',
+  'note: Upper day focus - slow 2s eccentric',
+];
+
+const WORKOUT_MUSCLE_CHOICES: SmartWorkoutMuscle[] = [
+  'Back',
+  'Chest',
+  'Shoulders',
+  'Arms',
+  'Legs',
+  'Core',
+  'Cardio',
+  'Full Body',
+  'Neck',
 ];
 
 const EXPENSE_CAT_MAP: Record<SmartExpenseCategory, string[]> = {
@@ -79,9 +102,33 @@ type SmartDraftItem =
     }
   | {
       draftId: string;
-      module: 'workout' | 'task' | 'note';
-      summary: string;
-      detail: string;
+      module: 'workout';
+      exercise: string;
+      muscleGroup: SmartWorkoutMuscle;
+      sets: string;
+      reps: string;
+      repRange: string;
+      weightKg: string;
+      restSeconds: string;
+      durationMin: string;
+      supersetGroup: string;
+      notes: string;
+    }
+  | {
+      draftId: string;
+      module: 'task';
+      title: string;
+      priority: TaskPriority;
+      dueToday: boolean;
+      tags: string[];
+      notes: string;
+    }
+  | {
+      draftId: string;
+      module: 'note';
+      title: string;
+      content: string;
+      tags: string[];
     };
 
 export function SmartEntryBar({
@@ -91,9 +138,11 @@ export function SmartEntryBar({
 }) {
   const { theme } = useDaystackTheme();
   const { data: financeData } = useFinanceState();
+  const { data: fitnessData } = useFitnessState();
   const todayIso = getTodayIsoDate();
 
   const [inputText, setInputText] = useState('');
+  const [workoutBatchTitle, setWorkoutBatchTitle] = useState('');
   const [isParsing, setIsParsing] = useState(false);
   const [parseSource, setParseSource] = useState<'offline' | 'ai' | null>(null);
   const [modelLabel, setModelLabel] = useState<string | null>(null);
@@ -180,23 +229,38 @@ export function SmartEntryBar({
         return {
           draftId,
           module: 'workout',
-          summary: `${item.exercise} (${item.muscleGroup})`,
-          detail: 'Workout module is coming in the next mobile release.',
+          exercise: item.exercise,
+          muscleGroup: item.muscleGroup,
+          sets: item.sets !== null ? String(item.sets) : '3',
+          reps: item.reps !== null ? String(item.reps) : '',
+          repRange: item.repRange ?? '',
+          weightKg: item.weightKg !== null ? String(item.weightKg) : '',
+          restSeconds:
+            item.restSeconds !== null && item.restSeconds !== undefined
+              ? String(item.restSeconds)
+              : '90',
+          durationMin: item.durationMin !== null ? String(item.durationMin) : '',
+          supersetGroup: item.supersetGroup ?? '',
+          notes: item.note && item.note !== item.exercise ? item.note : '',
         };
       }
       if (item.module === 'task') {
         return {
           draftId,
           module: 'task',
-          summary: `${item.title} [${item.priority.toUpperCase()}]`,
-          detail: 'To-Do & Focus module is coming in the next mobile release.',
+          title: item.title,
+          priority: item.priority,
+          dueToday: item.dueToday,
+          tags: item.tags,
+          notes: item.note,
         };
       }
       return {
         draftId,
         module: 'note',
-        summary: item.title,
-        detail: 'Notes module is coming in the next mobile release.',
+        title: item.title,
+        content: item.content,
+        tags: item.tags,
       };
     });
   };
@@ -223,7 +287,16 @@ export function SmartEntryBar({
       return;
     }
 
-    setDrafts(toDrafts(result.entries));
+    const builtDrafts = toDrafts(result.entries);
+    const woCount = builtDrafts.filter((d) => d.module === 'workout').length;
+    if (woCount > 0) {
+      setWorkoutBatchTitle(
+        woCount === 1
+          ? result.entries.find((e) => e.module === 'workout')?.exercise ?? 'Quick Workout'
+          : `Imported Split (${woCount} exercises)`
+      );
+    }
+    setDrafts(builtDrafts);
   };
 
   const modelChoices = useMemo<SmartModelOption[]>(() => {
@@ -299,11 +372,48 @@ export function SmartEntryBar({
     patch: Partial<Extract<SmartDraftItem, { module: 'expense' }>>
   ) => {
     setDrafts((prev) =>
-      prev.map((d) => (d.draftId === draftId && d.module === 'expense' ? { ...d, ...patch } : d))
+      prev.map((d) =>
+        d.draftId === draftId && d.module === 'expense' ? { ...d, ...patch } : d
+      )
     );
   };
 
-  const saveExpenseDraft = (draft: Extract<SmartDraftItem, { module: 'expense' }>) => {
+  const updateWorkoutDraft = (
+    draftId: string,
+    patch: Partial<Extract<SmartDraftItem, { module: 'workout' }>>
+  ) => {
+    setDrafts((prev) =>
+      prev.map((d) =>
+        d.draftId === draftId && d.module === 'workout' ? { ...d, ...patch } : d
+      )
+    );
+  };
+
+  const updateTaskDraft = (
+    draftId: string,
+    patch: Partial<Extract<SmartDraftItem, { module: 'task' }>>
+  ) => {
+    setDrafts((prev) =>
+      prev.map((d) =>
+        d.draftId === draftId && d.module === 'task' ? { ...d, ...patch } : d
+      )
+    );
+  };
+
+  const updateNoteDraft = (
+    draftId: string,
+    patch: Partial<Extract<SmartDraftItem, { module: 'note' }>>
+  ) => {
+    setDrafts((prev) =>
+      prev.map((d) =>
+        d.draftId === draftId && d.module === 'note' ? { ...d, ...patch } : d
+      )
+    );
+  };
+
+  const saveExpenseDraft = (
+    draft: Extract<SmartDraftItem, { module: 'expense' }>
+  ) => {
     const amt = Number(draft.amount);
     if (!Number.isFinite(amt) || amt <= 0) return false;
     const labelIds: string[] = [];
@@ -332,19 +442,125 @@ export function SmartEntryBar({
     return true;
   };
 
+  const clearSavedModule = (
+    mod: SmartDraftItem['module'],
+    message: string
+  ) => {
+    setDrafts((prev) => {
+      const remaining = prev.filter((d) => d.module !== mod);
+      if (remaining.length === 0) {
+        setInputText('');
+        onLoggedClose?.();
+      }
+      return remaining;
+    });
+    setSavedMsg(message);
+  };
+
   const handleSaveAll = () => {
     const expenseDrafts = drafts.filter(
-      (d): d is Extract<SmartDraftItem, { module: 'expense' }> => d.module === 'expense'
+      (d): d is Extract<SmartDraftItem, { module: 'expense' }> =>
+        d.module === 'expense'
     );
     let savedCount = 0;
     for (const d of expenseDrafts) {
       if (saveExpenseDraft(d)) savedCount += 1;
     }
     if (savedCount > 0) {
-      setDrafts([]);
-      setInputText('');
-      setSavedMsg(`Logged ${savedCount} transaction(s) to Expense Tracker.`);
-      onLoggedClose?.();
+      clearSavedModule(
+        'expense',
+        `Logged ${savedCount} transaction(s) to Expense Tracker.`
+      );
+    }
+  };
+
+  const handleSaveWorkouts = (
+    mode: 'routine' | 'completed' | 'start_live' | 'append_active'
+  ) => {
+    const woDrafts = drafts.filter(
+      (d): d is Extract<SmartDraftItem, { module: 'workout' }> =>
+        d.module === 'workout'
+    );
+    if (woDrafts.length === 0) return;
+    const toPosOrNull = (raw: string) => {
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const res = saveSmartWorkoutBatch({
+      mode,
+      workoutName: workoutBatchTitle,
+      items: woDrafts.map((d) => ({
+        exercise: d.exercise,
+        muscleGroup: d.muscleGroup,
+        sets: toPosOrNull(d.sets),
+        reps: toPosOrNull(d.reps),
+        repRange: d.repRange.trim() || null,
+        weightKg: toPosOrNull(d.weightKg),
+        durationMin: toPosOrNull(d.durationMin),
+        restSeconds: toPosOrNull(d.restSeconds),
+        supersetGroup: d.supersetGroup.trim() || null,
+        note: d.notes,
+      })),
+    });
+    if (!res) return;
+    const msg =
+      res.mode === 'routine'
+        ? `Saved routine "${res.name}" (${res.exerciseCount} exercises) to Fitness.`
+        : res.mode === 'start_live'
+          ? `Started live workout "${res.name}" (${res.exerciseCount} exercises).`
+          : res.mode === 'append_active'
+            ? `Added ${res.exerciseCount} exercise(s) to "${res.name}".`
+            : `Logged "${res.name}" (${res.exerciseCount} exercises) to Workout History.`;
+    clearSavedModule('workout', msg);
+  };
+
+  const handleSaveTasks = () => {
+    const taskDrafts = drafts.filter(
+      (d): d is Extract<SmartDraftItem, { module: 'task' }> =>
+        d.module === 'task'
+    );
+    const defaultProjectId =
+      getTodoStoreSnapshotData().projects[0]?.id ?? 'proj-inbox';
+    let savedCount = 0;
+    for (const t of taskDrafts) {
+      if (!t.title.trim()) continue;
+      addTask({
+        title: t.title.trim(),
+        notes: t.notes.trim() || undefined,
+        projectId: defaultProjectId,
+        status: 'todo',
+        priority: t.priority,
+        dueDate: t.dueToday ? todayIso : undefined,
+        tags: t.tags,
+        subtasks: [],
+        recurrence: { kind: 'none' },
+        isMyDay: t.dueToday,
+        isTopPriority: t.priority === 'p1',
+      });
+      savedCount += 1;
+    }
+    if (savedCount > 0) {
+      clearSavedModule('task', `Added ${savedCount} task(s) to To-Do.`);
+    }
+  };
+
+  const handleSaveNotes = () => {
+    const noteDrafts = drafts.filter(
+      (d): d is Extract<SmartDraftItem, { module: 'note' }> =>
+        d.module === 'note'
+    );
+    let savedCount = 0;
+    for (const n of noteDrafts) {
+      if (!n.title.trim() && !n.content.trim()) continue;
+      createNote({
+        title: n.title.trim() || 'Quick Note',
+        content: n.content.trim() || n.title.trim(),
+        tags: n.tags,
+      });
+      savedCount += 1;
+    }
+    if (savedCount > 0) {
+      clearSavedModule('note', `Saved ${savedCount} note(s) to Notes.`);
     }
   };
 
@@ -647,11 +863,11 @@ export function SmartEntryBar({
       <View style={styles.inputRow}>
         <View style={{ flex: 1 }}>
           <Input
-            placeholder='e.g. "coffee 30, petrol 300" or paste bank SMS'
+            placeholder='Paste workout split, bank SMS, "coffee 30", "todo: ...", "note: ..."'
             value={inputText}
             onChangeText={setInputText}
-            onSubmitEditing={() => void handleAnalyze()}
-            returnKeyType="go"
+            multiline
+            style={{ minHeight: 54, maxHeight: 130, textAlignVertical: 'top' }}
           />
         </View>
         <Button
@@ -731,7 +947,7 @@ export function SmartEntryBar({
           </View>
 
           {drafts.map((draft) => {
-            if (draft.module !== 'expense') {
+            if (draft.module === 'workout') {
               return (
                 <View
                   key={draft.draftId}
@@ -739,26 +955,286 @@ export function SmartEntryBar({
                     styles.draftCard,
                     {
                       backgroundColor: theme.bgSecondary,
-                      borderColor: theme.borderSecondary,
+                      borderColor: theme.utility.indigo.border,
                     },
                   ]}
                 >
                   <View style={styles.headerRow}>
-                    <Badge label={draft.module.toUpperCase()} color="gray" size="sm" />
+                    <View style={styles.rowGap}>
+                      <Badge label="WORKOUT" color="indigo" size="sm" />
+                      {draft.supersetGroup ? (
+                        <Badge
+                          label={draft.supersetGroup}
+                          color="warning"
+                          size="sm"
+                        />
+                      ) : null}
+                      {draft.repRange ? (
+                        <Badge
+                          label={`${draft.sets || '3'} × ${draft.repRange}`}
+                          color="gray"
+                          size="sm"
+                        />
+                      ) : null}
+                    </View>
                     <Pressable
                       onPress={() =>
-                        setDrafts((prev) => prev.filter((d) => d.draftId !== draft.draftId))
+                        setDrafts((prev) =>
+                          prev.filter((d) => d.draftId !== draft.draftId)
+                        )
                       }
                     >
                       <Trash2 size={15} color={theme.textQuaternary} />
                     </Pressable>
                   </View>
-                  <Text style={[styles.draftTitle, { color: theme.textPrimary }]}>
-                    {draft.summary}
-                  </Text>
-                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                    {draft.detail}
-                  </Text>
+
+                  <Input
+                    label="Exercise"
+                    value={draft.exercise}
+                    onChangeText={(v) =>
+                      updateWorkoutDraft(draft.draftId, { exercise: v })
+                    }
+                  />
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6 }}
+                  >
+                    {WORKOUT_MUSCLE_CHOICES.map((m) => {
+                      const active = draft.muscleGroup === m;
+                      return (
+                        <Pressable
+                          key={m}
+                          onPress={() =>
+                            updateWorkoutDraft(draft.draftId, { muscleGroup: m })
+                          }
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: active
+                                ? theme.utility.indigo.bg
+                                : theme.bgPrimary,
+                              borderColor: active
+                                ? theme.utility.indigo.border
+                                : theme.borderSecondary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: active
+                                ? theme.utility.indigo.text
+                                : theme.textSecondary,
+                            }}
+                          >
+                            {m}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.rowGap}>
+                    <View style={{ flex: 1 }}>
+                      <Input
+                        label="Sets"
+                        keyboardType="numeric"
+                        value={draft.sets}
+                        onChangeText={(v) =>
+                          updateWorkoutDraft(draft.draftId, { sets: v })
+                        }
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Input
+                        label="Reps"
+                        keyboardType="numeric"
+                        placeholder={draft.repRange || '10'}
+                        value={draft.reps}
+                        onChangeText={(v) =>
+                          updateWorkoutDraft(draft.draftId, { reps: v })
+                        }
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Input
+                        label="Rest (s)"
+                        keyboardType="numeric"
+                        value={draft.restSeconds}
+                        onChangeText={(v) =>
+                          updateWorkoutDraft(draft.draftId, { restSeconds: v })
+                        }
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Input
+                        label="Wt (kg)"
+                        keyboardType="numeric"
+                        placeholder="BW"
+                        value={draft.weightKg}
+                        onChangeText={(v) =>
+                          updateWorkoutDraft(draft.draftId, { weightKg: v })
+                        }
+                      />
+                    </View>
+                  </View>
+
+                  <Input
+                    label="Notes / RIR"
+                    value={draft.notes}
+                    onChangeText={(v) =>
+                      updateWorkoutDraft(draft.draftId, { notes: v })
+                    }
+                    placeholder="Optional tempo, RIR, or form cues"
+                  />
+                </View>
+              );
+            }
+
+            if (draft.module === 'task') {
+              return (
+                <View
+                  key={draft.draftId}
+                  style={[
+                    styles.draftCard,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.utility.warning.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.headerRow}>
+                    <Badge label="TASK" color="warning" size="sm" />
+                    <Pressable
+                      onPress={() =>
+                        setDrafts((prev) =>
+                          prev.filter((d) => d.draftId !== draft.draftId)
+                        )
+                      }
+                    >
+                      <Trash2 size={15} color={theme.textQuaternary} />
+                    </Pressable>
+                  </View>
+                  <Input
+                    label="Task Title"
+                    value={draft.title}
+                    onChangeText={(v) =>
+                      updateTaskDraft(draft.draftId, { title: v })
+                    }
+                  />
+                  <View style={styles.rowGap}>
+                    {(['p1', 'p2', 'p3', 'p4'] as TaskPriority[]).map((p) => {
+                      const active = draft.priority === p;
+                      return (
+                        <Pressable
+                          key={p}
+                          onPress={() =>
+                            updateTaskDraft(draft.draftId, { priority: p })
+                          }
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: active
+                                ? theme.utility.brand.bg
+                                : theme.bgPrimary,
+                              borderColor: active
+                                ? theme.utility.brand.border
+                                : theme.borderSecondary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: active
+                                ? theme.utility.brand.text
+                                : theme.textSecondary,
+                            }}
+                          >
+                            {p.toUpperCase()}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      onPress={() =>
+                        updateTaskDraft(draft.draftId, {
+                          dueToday: !draft.dueToday,
+                        })
+                      }
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: draft.dueToday
+                            ? theme.utility.warning.bg
+                            : theme.bgPrimary,
+                          borderColor: draft.dueToday
+                            ? theme.utility.warning.border
+                            : theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '600',
+                          color: draft.dueToday
+                            ? theme.utility.warning.text
+                            : theme.textSecondary,
+                        }}
+                      >
+                        Due Today
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            }
+
+            if (draft.module === 'note') {
+              return (
+                <View
+                  key={draft.draftId}
+                  style={[
+                    styles.draftCard,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.utility.success.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.headerRow}>
+                    <Badge label="NOTE" color="success" size="sm" />
+                    <Pressable
+                      onPress={() =>
+                        setDrafts((prev) =>
+                          prev.filter((d) => d.draftId !== draft.draftId)
+                        )
+                      }
+                    >
+                      <Trash2 size={15} color={theme.textQuaternary} />
+                    </Pressable>
+                  </View>
+                  <Input
+                    label="Title"
+                    value={draft.title}
+                    onChangeText={(v) =>
+                      updateNoteDraft(draft.draftId, { title: v })
+                    }
+                  />
+                  <Input
+                    label="Content"
+                    value={draft.content}
+                    onChangeText={(v) =>
+                      updateNoteDraft(draft.draftId, { content: v })
+                    }
+                    multiline
+                    style={{ minHeight: 56, textAlignVertical: 'top' }}
+                  />
                 </View>
               );
             }
@@ -921,8 +1397,75 @@ export function SmartEntryBar({
             );
           })}
 
+          {drafts.some((d) => d.module === 'workout') ? (
+            <View
+              style={[
+                styles.draftCard,
+                {
+                  backgroundColor: theme.bgSecondary,
+                  borderColor: theme.utility.indigo.border,
+                },
+              ]}
+            >
+              <Input
+                label="Routine / Session Name"
+                placeholder="e.g. Upper Hybrid Day"
+                value={workoutBatchTitle}
+                onChangeText={setWorkoutBatchTitle}
+              />
+              <View style={styles.rowGap}>
+                <Button
+                  label="Save as Routine"
+                  hierarchy="primary"
+                  size="sm"
+                  onPress={() => handleSaveWorkouts('routine')}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Start Live"
+                  hierarchy="secondary-color"
+                  size="sm"
+                  onPress={() => handleSaveWorkouts('start_live')}
+                  style={{ flex: 1 }}
+                />
+              </View>
+              <View style={styles.rowGap}>
+                <Button
+                  label="Log Completed Workout"
+                  hierarchy="secondary-gray"
+                  size="sm"
+                  onPress={() => handleSaveWorkouts('completed')}
+                  style={{ flex: 1 }}
+                />
+                {fitnessData.activeWorkout ? (
+                  <Button
+                    label="+ Add to Active"
+                    hierarchy="secondary-gray"
+                    size="sm"
+                    onPress={() => handleSaveWorkouts('append_active')}
+                    style={{ flex: 1 }}
+                  />
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
           {drafts.some((d) => d.module === 'expense') ? (
             <Button label="Save All to Expense Ledger" onPress={handleSaveAll} />
+          ) : null}
+          {drafts.some((d) => d.module === 'task') ? (
+            <Button
+              label="Save to To-Do Tracker"
+              hierarchy="secondary-color"
+              onPress={handleSaveTasks}
+            />
+          ) : null}
+          {drafts.some((d) => d.module === 'note') ? (
+            <Button
+              label="Save to Notes"
+              hierarchy="secondary-color"
+              onPress={handleSaveNotes}
+            />
           ) : null}
         </View>
       ) : null}
@@ -997,7 +1540,7 @@ const styles = StyleSheet.create({
   },
   inputRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: Space.sm,
   },
   exampleChip: {

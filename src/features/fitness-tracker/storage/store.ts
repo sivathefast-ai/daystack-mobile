@@ -23,11 +23,14 @@ import {
   type DailyReadinessEntry,
   type DailySplitOverride,
   type DayOfWeekKey,
+  type EquipmentType,
   type Exercise,
   type FitnessPreferences,
   type FitnessStoreData,
   type LoggedSet,
+  type MuscleGroup,
   type RoutineExercise,
+  type RoutineSetTemplate,
   type SplitScheduleMode,
   type WorkoutExerciseLog,
   type WorkoutPRRecord,
@@ -1009,4 +1012,327 @@ export function importFitnessBackupPayload(
 
 export function resetAllFitnessData() {
   void persistState(createDefaultFitnessStoreData());
+}
+
+export interface SmartWorkoutImportItem {
+  exercise: string;
+  muscleGroup: string;
+  sets: number | null;
+  reps: number | null;
+  repRange?: string | null;
+  weightKg: number | null;
+  durationMin: number | null;
+  restSeconds?: number | null;
+  supersetGroup?: string | null;
+  note?: string;
+}
+
+function resolveMuscleGroupFromSmart(
+  muscle: string,
+  exerciseName: string
+): MuscleGroup {
+  const lower = exerciseName.toLowerCase();
+  if (muscle === 'Arms') {
+    if (/(skullcrusher|tricep|pushdown|overhead\s*extension|dip)/.test(lower)) {
+      return 'Triceps';
+    }
+    return 'Biceps';
+  }
+  if (muscle === 'Legs') {
+    if (/(rdl|romanian|leg\s*curl|hamstring)/.test(lower)) return 'Hamstrings';
+    if (/(hip\s*thrust|glute)/.test(lower)) return 'Glutes';
+    if (/(calf|calves)/.test(lower)) return 'Calves';
+    return 'Quads';
+  }
+  const direct: MuscleGroup[] = [
+    'Chest',
+    'Back',
+    'Quads',
+    'Hamstrings',
+    'Glutes',
+    'Shoulders',
+    'Biceps',
+    'Triceps',
+    'Forearms',
+    'Neck',
+    'Calves',
+    'Core',
+    'Full Body',
+    'Cardio',
+  ];
+  return (direct.find((m) => m.toLowerCase() === muscle.toLowerCase()) ??
+    'Full Body') as MuscleGroup;
+}
+
+function inferEquipmentFromName(name: string): EquipmentType {
+  const lower = name.toLowerCase();
+  if (/(cable|rope|pulldown|pushdown|cuff)/.test(lower)) return 'Cable';
+  if (/(barbell|ez-bar|ez bar)/.test(lower)) return 'Barbell';
+  if (/(dumbbell|db\b)/.test(lower)) return 'Dumbbell';
+  if (/(machine|seal\s*row|hack|leg\s*press|leg\s*extension|leg\s*curl)/.test(lower))
+    return 'Machine';
+  if (/(kettlebell|kb\b)/.test(lower)) return 'Kettlebell';
+  if (/(band)/.test(lower)) return 'Resistance Band';
+  if (/(pull-?up|chin-?up|push-?up|dip|plank|crunch|pike)/.test(lower))
+    return 'Bodyweight';
+  return 'Other';
+}
+
+function matchExistingExerciseExactOrNear(
+  exercises: Exercise[],
+  queryName: string
+): Exercise | null {
+  const clean = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+  const qRaw = queryName.trim().toLowerCase();
+  const qBase = clean(queryName);
+  const exact = exercises.find((e) => e.name.toLowerCase() === qRaw);
+  if (exact) return exact;
+
+  const baseExact = exercises.find((e) => {
+    const eBase = clean(e.name);
+    return (
+      eBase === qBase ||
+      eBase === `${qBase}s` ||
+      `${eBase}s` === qBase
+    );
+  });
+  return baseExact ?? null;
+}
+
+export function saveSmartWorkoutBatch(input: {
+  mode: 'routine' | 'completed' | 'start_live' | 'append_active';
+  workoutName?: string;
+  folder?: string;
+  items: SmartWorkoutImportItem[];
+}): {
+  mode: 'routine' | 'completed' | 'start_live' | 'append_active';
+  exerciseCount: number;
+  name: string;
+} | null {
+  if (input.items.length === 0) return null;
+
+  const now = new Date().toISOString();
+  const prefs = clientData.preferences;
+  let workingExercises = [...clientData.exercises];
+  const createdExercises: Exercise[] = [];
+
+  const supersetIdMap = new Map<string, string>();
+  const getSupersetId = (group?: string | null): string | undefined => {
+    const trimmed = group?.trim();
+    if (!trimmed) return undefined;
+    if (!supersetIdMap.has(trimmed)) {
+      supersetIdMap.set(trimmed, createFitnessId('ss'));
+    }
+    return supersetIdMap.get(trimmed);
+  };
+
+  const resolvedLogs: WorkoutExerciseLog[] = [];
+  const resolvedRoutineExercises: RoutineExercise[] = [];
+
+  input.items.forEach((item, idx) => {
+    const name = item.exercise.trim() || `Exercise ${idx + 1}`;
+    let matched = matchExistingExerciseExactOrNear(workingExercises, name);
+    if (!matched) {
+      const createdEx: Exercise = {
+        id: createFitnessId('ex-custom'),
+        name,
+        primaryMuscle: resolveMuscleGroupFromSmart(item.muscleGroup, name),
+        secondaryMuscles: [],
+        equipment: inferEquipmentFromName(name),
+        trackingType:
+          item.muscleGroup === 'Cardio' ? 'distance_time' : 'weight_reps',
+        isCustom: true,
+        createdAt: now,
+      };
+      workingExercises = [createdEx, ...workingExercises];
+      createdExercises.push(createdEx);
+      matched = createdEx;
+    }
+
+    const setCount = Math.max(1, Math.min(20, item.sets ?? 3));
+    const convertedWeight =
+      item.weightKg !== null && item.weightKg > 0
+        ? prefs.weightUnit === 'lbs'
+          ? Math.round(item.weightKg * 2.20462 * 10) / 10
+          : item.weightKg
+        : undefined;
+    const durationSec =
+      item.durationMin !== null && item.durationMin > 0
+        ? Math.round(item.durationMin * 60)
+        : undefined;
+    const restSeconds =
+      item.restSeconds && item.restSeconds > 0
+        ? item.restSeconds
+        : prefs.defaultRestSeconds;
+    const supersetGroupId = getSupersetId(item.supersetGroup);
+    const noteParts: string[] = [];
+    if (item.repRange) noteParts.push(`Target ${item.repRange} reps`);
+    if (item.note && item.note.trim() && item.note.trim() !== name) {
+      noteParts.push(item.note.trim());
+    }
+    const mergedNote = noteParts.join(' · ') || undefined;
+
+    const sets: LoggedSet[] = Array.from({ length: setCount }).map(() => ({
+      id: createFitnessId('set'),
+      type: 'normal',
+      weight: convertedWeight,
+      reps: item.reps ?? undefined,
+      durationSec,
+      completed: input.mode === 'completed',
+    }));
+
+    resolvedLogs.push({
+      id: createFitnessId('wex'),
+      exerciseId: matched.id,
+      order: idx,
+      supersetGroupId,
+      restSeconds,
+      notes: mergedNote,
+      sets,
+    });
+
+    const routineSets: RoutineSetTemplate[] = Array.from({
+      length: setCount,
+    }).map(() => ({
+      id: createFitnessId('rs'),
+      type: 'normal',
+      targetWeight: convertedWeight,
+      targetReps: item.reps ?? undefined,
+      targetDurationSec: durationSec,
+    }));
+
+    resolvedRoutineExercises.push({
+      id: createFitnessId('re'),
+      exerciseId: matched.id,
+      order: idx,
+      supersetGroupId,
+      restSeconds,
+      notes: mergedNote,
+      sets: routineSets,
+    });
+  });
+
+  const nextExercisesList =
+    createdExercises.length > 0 ? workingExercises : clientData.exercises;
+  const fallbackName =
+    input.items.length === 1
+      ? input.items[0].exercise
+      : `Smart Routine (${input.items.length} exercises)`;
+  const sessionName = input.workoutName?.trim() || fallbackName;
+
+  if (input.mode === 'routine') {
+    const newRoutine: WorkoutRoutine = {
+      id: createFitnessId('routine'),
+      name: sessionName,
+      folder: input.folder?.trim() || 'Smart Imported',
+      notes: 'Imported via Smart AI Quick Entry',
+      color: 'indigo',
+      createdAt: now,
+      updatedAt: now,
+      exercises: resolvedRoutineExercises,
+    };
+    void persistState({
+      ...clientData,
+      exercises: nextExercisesList,
+      routines: [newRoutine, ...clientData.routines],
+    });
+    return {
+      mode: 'routine',
+      exerciseCount: resolvedRoutineExercises.length,
+      name: newRoutine.name,
+    };
+  }
+
+  if (input.mode === 'append_active' && clientData.activeWorkout) {
+    const active = clientData.activeWorkout;
+    const baseOrder = active.exercises.length;
+    const appended = resolvedLogs.map((ex, i) => ({
+      ...ex,
+      order: baseOrder + i,
+    }));
+    void persistState({
+      ...clientData,
+      exercises: nextExercisesList,
+      activeWorkout: {
+        ...active,
+        exercises: [...active.exercises, ...appended],
+      },
+    });
+    return {
+      mode: 'append_active',
+      exerciseCount: appended.length,
+      name: active.name,
+    };
+  }
+
+  if (input.mode === 'start_live') {
+    const active: ActiveWorkoutState = {
+      id: createFitnessId('wo'),
+      name: sessionName,
+      startedAt: now,
+      notes: 'Started from Smart AI Quick Entry',
+      exercises: resolvedLogs,
+    };
+    void persistState({
+      ...clientData,
+      exercises: nextExercisesList,
+      activeWorkout: active,
+    });
+    return {
+      mode: 'start_live',
+      exerciseCount: resolvedLogs.length,
+      name: active.name,
+    };
+  }
+
+  // 'completed' mode
+  const exercisesMap = new Map(nextExercisesList.map((e) => [e.id, e]));
+  const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
+    resolvedLogs,
+    exercisesMap
+  );
+  const woId = createFitnessId('wo');
+  const prs = detectWorkoutPRs(
+    woId,
+    resolvedLogs,
+    clientData.workouts,
+    exercisesMap,
+    prefs,
+    now
+  );
+  const totalDurMin = input.items.reduce(
+    (s, it) => s + (it.durationMin && it.durationMin > 0 ? it.durationMin : 0),
+    0
+  );
+  const completedSession: WorkoutSession = {
+    id: woId,
+    name: sessionName,
+    startedAt: now,
+    completedAt: now,
+    durationSec:
+      totalDurMin > 0
+        ? Math.round(totalDurMin * 60)
+        : Math.max(600, completedSetsCount * 120),
+    notes: 'Logged via Smart AI Quick Entry',
+    exercises: resolvedLogs,
+    totalVolume,
+    completedSetsCount,
+    prsAchieved: prs,
+  };
+  void persistState({
+    ...clientData,
+    exercises: nextExercisesList,
+    workouts: [completedSession, ...clientData.workouts],
+  });
+  return {
+    mode: 'completed',
+    exerciseCount: resolvedLogs.length,
+    name: completedSession.name,
+  };
 }

@@ -37,8 +37,11 @@ export interface SmartWorkoutResult {
   muscleGroup: SmartWorkoutMuscle;
   sets: number | null;
   reps: number | null;
+  repRange?: string | null;
   weightKg: number | null;
   durationMin: number | null;
+  restSeconds?: number | null;
+  supersetGroup?: string | null;
   tags: string[];
   note: string;
 }
@@ -193,15 +196,18 @@ Return ONLY valid JSON matching either a single object OR { "entries": [ ... ] }
   "merchant": string | null,
   "note": string
 }
-2. WORKOUT / EXERCISE:
+2. WORKOUT / EXERCISE (including multi-line programs, tables, supersets 6A/6B, rep ranges 3 × 5–8, rest times 90 sec / 2.5–3 min, RIR/RPE notes):
 {
   "module": "workout",
   "exercise": string,
   "muscleGroup": "Chest" | "Back" | "Legs" | "Shoulders" | "Arms" | "Neck" | "Core" | "Cardio" | "Full Body",
   "sets": number | null,
   "reps": number | null,
+  "repRange": string | null,
   "weightKg": number | null,
   "durationMin": number | null,
+  "restSeconds": number | null,
+  "supersetGroup": string | null,
   "tags": ["lowercase", "tags"],
   "note": string
 }
@@ -294,14 +300,25 @@ export function validateSmartParseResult(raw: unknown): SmartParseResult {
       const n = Number(v);
       return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
     };
+    const repRange =
+      typeof obj.repRange === 'string' && obj.repRange.trim()
+        ? obj.repRange.trim()
+        : null;
+    const supersetGroup =
+      typeof obj.supersetGroup === 'string' && obj.supersetGroup.trim()
+        ? obj.supersetGroup.trim()
+        : null;
     return {
       module: 'workout',
       exercise,
       muscleGroup,
       sets: toPosOrNull(obj.sets),
       reps: toPosOrNull(obj.reps),
+      repRange,
       weightKg: toPosOrNull(obj.weightKg),
       durationMin: toPosOrNull(obj.durationMin),
+      restSeconds: toPosOrNull(obj.restSeconds),
+      supersetGroup,
       tags: normalizeTags(obj.tags),
       note: typeof obj.note === 'string' && obj.note.trim() ? obj.note.trim() : exercise,
     };
@@ -386,12 +403,13 @@ export function validateSmartParseBatchResult(raw: unknown): {
 }
 
 const WORKOUT_KEYWORDS: { pattern: RegExp; muscle: SmartWorkoutMuscle }[] = [
-  { pattern: /\b(bench\s*press|incline\s*press|chest\s*press|push[-\s]*ups?)\b/i, muscle: 'Chest' },
-  { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|lat\s*pulldown|barbell\s*row|rows?)\b/i, muscle: 'Back' },
-  { pattern: /\b(squat|leg\s*press|rdl|lunge|calf|calves)\b/i, muscle: 'Legs' },
-  { pattern: /\b(overhead\s*press|ohp|shoulder\s*press|lateral\s*raise)\b/i, muscle: 'Shoulders' },
-  { pattern: /\b(bicep|hammer\s*curl|curl|tricep|pushdown|dips?)\b/i, muscle: 'Arms' },
-  { pattern: /\b(plank|crunch|leg\s*raise|core)\b/i, muscle: 'Core' },
+  { pattern: /\b(pike\s*push[-\s]*ups?|overhead\s*press|ohp|shoulder\s*press|lateral\s*raises?|face\s*pulls?|rear\s*delts?|upright\s*rows?|arnold\s*press|front\s*raises?)\b/i, muscle: 'Shoulders' },
+  { pattern: /\b(bench\s*press|incline.*press|chest\s*press|chest\s*fly|cable\s*fly|pec\s*deck|push[-\s]*ups?)\b/i, muscle: 'Chest' },
+  { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|lat\s*pulldown|barbell\s*row|seal\s*row|machine\s*row|cable\s*row|t-bar\s*row|rows?)\b/i, muscle: 'Back' },
+  { pattern: /\b(squat|leg\s*press|rdl|romanian|hip\s*thrust|leg\s*extension|leg\s*curl|lunge|calf|calves)\b/i, muscle: 'Legs' },
+  { pattern: /\b(preacher\s*curls?|hammer\s*curls?|biceps?|curls?|skullcrushers?|triceps?|pushdowns?|overhead\s*extensions?|dips?)\b/i, muscle: 'Arms' },
+  { pattern: /\b(neck\s*(?:curl|extension|flexion))\b/i, muscle: 'Neck' },
+  { pattern: /\b(plank|crunch|leg\s*raise|ab\s*wheel|core|russian\s*twist)\b/i, muscle: 'Core' },
   { pattern: /\b(ran|run|running|jog|cycling|cycle|bike|swim|walk|hiit|treadmill|cardio)\b/i, muscle: 'Cardio' },
 ];
 
@@ -424,9 +442,296 @@ function cleanMerchantCandidate(raw: string): string {
     .slice(0, 48);
 }
 
+const TABLE_HEADER_RE =
+  /^(?:#|step|no\.?)?(?:\t|\s{2,}|\s*\|\s*)*exercise\b.*\bsets?\b/i;
+
+function parseDurationValueSeconds(
+  rawNum1: string,
+  rawNum2: string | undefined,
+  unit: string
+): number {
+  const n1 = Number(rawNum1);
+  const n2 = rawNum2 ? Number(rawNum2) : NaN;
+  const val = Number.isFinite(n2) ? n2 : n1;
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  const u = unit.toLowerCase();
+  if (u.startsWith('h')) return Math.round(val * 3600);
+  if (u.startsWith('m')) return Math.round(val * 60);
+  return Math.round(val);
+}
+
+function stripLeadingOrderAndSuperset(raw: string): {
+  text: string;
+  supersetGroup: string | null;
+} {
+  let text = raw.trim();
+  let supersetGroup: string | null = null;
+
+  const prefixMatch =
+    /^(?:#?(\d+)([A-Za-z])?[.)]?\s+)(.+)$/.exec(text);
+  if (prefixMatch) {
+    const num = Number(prefixMatch[1]);
+    const suffix = prefixMatch[2];
+    const rest = prefixMatch[3].trim();
+    const startsWithUnit =
+      /^(?:x|×|sets?|reps?|kg|kgs|lbs?|pounds?|min|mins|minutes?|sec|secs|seconds?|km|mi|hr|hrs|hours?|rir|rpe)\b/i.test(
+        rest
+      );
+    if (!startsWithUnit && num > 0 && num <= 30 && rest.length > 0) {
+      if (suffix) {
+        supersetGroup = `Superset ${num}`;
+      }
+      text = rest;
+    }
+  }
+
+  const ssMatch = /^superset\s*[:\-]\s*(.+)$/i.exec(text);
+  if (ssMatch) {
+    if (!supersetGroup) supersetGroup = 'Superset';
+    text = ssMatch[1].trim();
+  }
+
+  return { text, supersetGroup };
+}
+
+function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null {
+  const looksLikeFinanceSms =
+    /\b(debited|credited|a\/c|acct|vpa|upi|avl\s*bal|rs\.?|inr|₹)\b/i.test(
+      inputText
+    );
+  if (looksLikeFinanceSms) return null;
+
+  const rawCols = inputText
+    .split(/\t+|\s{2,}|\s*\|\s*/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const setsXRepsRe = /\b(\d+)\s*[x×]\s*(\d+)(?:\s*[-–—]\s*(\d+))?\b/i;
+  const setsOnlyRe = /\b(\d+)\s*sets?\b/i;
+  const weightRe = /\b(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i;
+  const restColRe =
+    /^(?:rest\s*[:\-]?\s*)?~?(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s*(s|sec|secs|seconds?|m|min|mins|minutes?)$/i;
+  const inlineRestRe =
+    /(?:^|\s)(?:rest\s*[:\-]?\s*)?(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s*(sec|secs|seconds?|min|mins|minutes?)(?!\s*[-–—]|\s+(?:eccentric|concentric|pause|hold|tempo))\b/i;
+  const durationRe =
+    /\b(\d+(?:\.\d+)?)\s*(min|mins|minutes?|hrs?|hours?)\b/i;
+  const rirNoteRe =
+    /\b(\d+(?:\s*[-–—]\s*\d+)?\s*(?:RIR|RPE)\b.*)$/i;
+
+  if (rawCols.length >= 2) {
+    const cols = [...rawCols];
+    let supersetGroup: string | null = null;
+
+    const firstTokenMatch = /^(?:#?(\d+)([A-Za-z])?)[.)]?$/.exec(cols[0]);
+    if (firstTokenMatch) {
+      if (firstTokenMatch[2]) {
+        supersetGroup = `Superset ${firstTokenMatch[1]}`;
+      }
+      cols.shift();
+    }
+
+    let sets: number | null = null;
+    let reps: number | null = null;
+    let repRange: string | null = null;
+    let weightKg: number | null = null;
+    let restSeconds: number | null = null;
+    let durationMin: number | null = null;
+    let exerciseRaw = '';
+    const noteParts: string[] = [];
+
+    for (const col of cols) {
+      const sr = setsXRepsRe.exec(col);
+      if (sr && sets === null) {
+        sets = Number(sr[1]);
+        const rMin = Number(sr[2]);
+        const rMax = sr[3] ? Number(sr[3]) : null;
+        reps = rMax ?? rMin;
+        repRange = rMax ? `${rMin}-${rMax}` : null;
+        const wInSr = weightRe.exec(col);
+        if (wInSr && weightKg === null) {
+          const val = Number(wInSr[1]);
+          weightKg = /^lbs?|pounds?$/i.test(wInSr[2])
+            ? Math.round((val / 2.20462) * 10) / 10
+            : val;
+        }
+        continue;
+      }
+
+      const rc = restColRe.exec(col);
+      if (rc && restSeconds === null && (sets !== null || noteParts.length === 0)) {
+        const secs = parseDurationValueSeconds(rc[1], rc[2], rc[3]);
+        if (secs > 0 && secs <= 900 && exerciseRaw) {
+          restSeconds = secs;
+          continue;
+        }
+      }
+
+      const wc = /^\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\s*$/i.exec(col);
+      if (wc && weightKg === null) {
+        const val = Number(wc[1]);
+        weightKg = /^lbs?|pounds?$/i.test(wc[2])
+          ? Math.round((val / 2.20462) * 10) / 10
+          : val;
+        continue;
+      }
+
+      if (!exerciseRaw) {
+        const cleaned = stripLeadingOrderAndSuperset(col);
+        exerciseRaw = cleaned.text;
+        if (cleaned.supersetGroup && !supersetGroup) {
+          supersetGroup = cleaned.supersetGroup;
+        }
+        const inlineWeight = weightRe.exec(exerciseRaw);
+        if (inlineWeight && weightKg === null) {
+          const val = Number(inlineWeight[1]);
+          weightKg = /^lbs?|pounds?$/i.test(inlineWeight[2])
+            ? Math.round((val / 2.20462) * 10) / 10
+            : val;
+          exerciseRaw = exerciseRaw.replace(inlineWeight[0], '').trim();
+        }
+      } else {
+        noteParts.push(col);
+      }
+    }
+
+    if (exerciseRaw) {
+      const matchedWorkoutRule = WORKOUT_KEYWORDS.find(
+        (k) => k.pattern.test(exerciseRaw) || k.pattern.test(inputText)
+      );
+      if (matchedWorkoutRule || sets !== null || restSeconds !== null) {
+        const muscleGroup = matchedWorkoutRule?.muscle ?? 'Full Body';
+        if (muscleGroup === 'Cardio' && restSeconds && !durationMin) {
+          durationMin = Math.round((restSeconds / 60) * 10) / 10;
+          restSeconds = null;
+        }
+        const finalExercise =
+          exerciseRaw === exerciseRaw.toLowerCase()
+            ? titleCase(exerciseRaw)
+            : exerciseRaw;
+        return {
+          module: 'workout',
+          exercise: finalExercise,
+          muscleGroup,
+          sets,
+          reps,
+          repRange,
+          weightKg,
+          durationMin,
+          restSeconds,
+          supersetGroup,
+          tags: normalizeTags([muscleGroup.toLowerCase()]),
+          note: noteParts.join(' · ') || finalExercise,
+        };
+      }
+    }
+  }
+
+  // Fallback for single-space lines (including collapsed-tab copy-paste)
+  const setsXRepsMatch = inputText.match(setsXRepsRe);
+  const weightMatch = inputText.match(weightRe);
+  const matchedWorkoutRule = WORKOUT_KEYWORDS.find((k) => k.pattern.test(inputText));
+  const hasWorkoutCue = Boolean(
+    matchedWorkoutRule ||
+      setsXRepsMatch ||
+      weightMatch ||
+      /\b(RIR|RPE|superset)\b/i.test(inputText)
+  );
+  if (!hasWorkoutCue) return null;
+
+  const stripped = stripLeadingOrderAndSuperset(inputText);
+  let working = stripped.text;
+  const supersetGroup = stripped.supersetGroup;
+
+  let note = '';
+  const rirMatch = rirNoteRe.exec(working);
+  if (rirMatch) {
+    note = rirMatch[1].trim();
+    working = working.slice(0, rirMatch.index).trim();
+  }
+
+  const sets = setsXRepsMatch
+    ? Number(setsXRepsMatch[1])
+    : setsOnlyRe.exec(working)
+      ? Number(setsOnlyRe.exec(working)![1])
+      : null;
+  const rMin = setsXRepsMatch ? Number(setsXRepsMatch[2]) : null;
+  const rMax = setsXRepsMatch?.[3] ? Number(setsXRepsMatch[3]) : null;
+  const reps = rMax ?? rMin ?? null;
+  const repRange = rMin !== null && rMax !== null ? `${rMin}-${rMax}` : null;
+
+  const weightKg = weightMatch
+    ? /^lbs?|pounds?$/i.test(weightMatch[2])
+      ? Math.round((Number(weightMatch[1]) / 2.20462) * 10) / 10
+      : Number(weightMatch[1])
+    : null;
+
+  const muscleGroup = matchedWorkoutRule?.muscle ?? 'Full Body';
+  let restSeconds: number | null = null;
+  let durationMin: number | null = null;
+
+  if (muscleGroup === 'Cardio') {
+    const durMatch = working.match(durationRe);
+    if (durMatch) {
+      durationMin =
+        durMatch[2].toLowerCase().startsWith('h')
+          ? Math.round(Number(durMatch[1]) * 60)
+          : Number(durMatch[1]);
+      working = working.replace(durMatch[0], ' ');
+    }
+  } else {
+    const restMatch = inlineRestRe.exec(working);
+    if (restMatch) {
+      const secs = parseDurationValueSeconds(
+        restMatch[1],
+        restMatch[2],
+        restMatch[3]
+      );
+      if (secs > 0 && secs <= 900) {
+        restSeconds = secs;
+        working = (
+          working.slice(0, restMatch.index) +
+          ' ' +
+          working.slice(restMatch.index + restMatch[0].length)
+        ).trim();
+      }
+    }
+  }
+
+  const exerciseCleaned = working
+    .replace(setsXRepsRe, ' ')
+    .replace(setsOnlyRe, ' ')
+    .replace(weightRe, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const finalExercise = exerciseCleaned
+    ? exerciseCleaned === exerciseCleaned.toLowerCase()
+      ? titleCase(exerciseCleaned)
+      : exerciseCleaned
+    : 'Workout Exercise';
+
+  return {
+    module: 'workout',
+    exercise: finalExercise,
+    muscleGroup,
+    sets,
+    reps,
+    repRange,
+    weightKg,
+    durationMin,
+    restSeconds,
+    supersetGroup,
+    tags: normalizeTags([muscleGroup.toLowerCase()]),
+    note: note || inputText,
+  };
+}
+
 export function parseSmartEntryOffline(input: string): SmartParseResult {
   const text = input.trim();
   if (!text) return { module: 'unknown', error: 'Please enter a sentence or SMS to parse.' };
+  if (TABLE_HEADER_RE.test(text)) {
+    return { module: 'unknown', error: 'Table header skipped' };
+  }
 
   const notePrefix = /^(?:note|memo|idea|jot)\s*[:\-]\s*(.+)$/i.exec(text);
   if (notePrefix) {
@@ -476,35 +781,12 @@ export function parseSmartEntryOffline(input: string): SmartParseResult {
     };
   }
 
-  const setsXRepsMatch = text.match(/(\d+)\s*[x×]\s*(\d+)/i);
-  const weightMatch = text.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
-  const durationMatch = text.match(/(\d+(?:\.\d+)?)\s*(min|mins|minutes?|hrs?|hours?)\b/i);
-  const matchedWorkoutRule = WORKOUT_KEYWORDS.find((k) => k.pattern.test(text));
-  const looksLikeFinanceSms = /\b(debited|credited|a\/c|acct|vpa|upi|avl\s*bal|rs\.?|inr|₹)\b/i.test(text);
+  const looksLikeFinanceSms =
+    /\b(debited|credited|a\/c|acct|vpa|upi|avl\s*bal|rs\.?|inr|₹)\b/i.test(text);
 
-  if ((matchedWorkoutRule || setsXRepsMatch || weightMatch) && !looksLikeFinanceSms) {
-    const sets = setsXRepsMatch ? Number(setsXRepsMatch[1]) : null;
-    const reps = setsXRepsMatch ? Number(setsXRepsMatch[2]) : null;
-    const weightKg = weightMatch ? Number(weightMatch[1]) : null;
-    const durationMin = durationMatch ? Number(durationMatch[1]) : null;
-    const exerciseRaw =
-      text
-        .replace(/(\d+)\s*[x×]\s*(\d+)/gi, '')
-        .replace(/(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?|min|mins|minutes?)\b/gi, '')
-        .replace(/\s+/g, ' ')
-        .trim() || 'Workout Exercise';
-    const muscleGroup = matchedWorkoutRule?.muscle ?? 'Full Body';
-    return {
-      module: 'workout',
-      exercise: titleCase(exerciseRaw),
-      muscleGroup,
-      sets,
-      reps,
-      weightKg,
-      durationMin,
-      tags: normalizeTags([muscleGroup.toLowerCase()]),
-      note: text,
-    };
+  const workoutParsed = parseWorkoutEntryOffline(text);
+  if (workoutParsed) {
+    return workoutParsed;
   }
 
   const currencyAmountMatch =
@@ -584,17 +866,58 @@ export function parseSmartEntryBatchOffline(input: string): {
     /\b(debited|credited|a\/c|acct|vpa|avl\s*bal|ref\s*no|utr)\b/i.test(trimmed) &&
     !trimmed.includes('\n');
 
-  if (!looksLikeSingleBankSms) {
-    const parts = trimmed
-      .split(/\r?\n|;|,(?!\d{3}\b)|\band\b/i)
-      .map((p) => p.trim())
-      .filter(Boolean);
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => Boolean(l) && !TABLE_HEADER_RE.test(l));
 
-    if (parts.length > 1) {
-      const parsedItems = parts
-        .map((part) => parseSmartEntryOffline(part))
-        .filter((r): r is SmartParsedItem => r.module !== 'unknown');
-      if (parsedItems.length > 0) return { entries: parsedItems };
+  if (lines.length > 1) {
+    const parsedItems: SmartParsedItem[] = [];
+    for (const line of lines) {
+      const hasStructuredLine =
+        line.includes('\t') ||
+        /\s{2,}/.test(line) ||
+        /\d+\s*[x×]\s*\d+/i.test(line) ||
+        /\b(?:RIR|RPE|superset)\b/i.test(line) ||
+        /^(?:note|memo|idea|jot|todo|task)\b/i.test(line) ||
+        /\b(debited|credited|a\/c|acct|vpa|avl\s*bal|ref\s*no|utr)\b/i.test(line);
+
+      if (hasStructuredLine) {
+        const res = parseSmartEntryOffline(line);
+        if (res.module !== 'unknown') parsedItems.push(res);
+      } else {
+        const subParts = line
+          .split(/;|,(?!\d{3}\b)|\band\b/i)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        for (const sub of subParts) {
+          const res = parseSmartEntryOffline(sub);
+          if (res.module !== 'unknown') parsedItems.push(res);
+        }
+      }
+    }
+    if (parsedItems.length > 0) return { entries: parsedItems };
+  }
+
+  if (!looksLikeSingleBankSms) {
+    const hasStructuredSingleLine =
+      trimmed.includes('\t') ||
+      /\d+\s*[x×]\s*\d+/i.test(trimmed) ||
+      /\b(?:RIR|RPE|superset)\b/i.test(trimmed) ||
+      /^(?:note|memo|idea|jot|todo|task)\b/i.test(trimmed);
+
+    if (!hasStructuredSingleLine) {
+      const parts = trimmed
+        .split(/;|,(?!\d{3}\b)|\band\b/i)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (parts.length > 1) {
+        const parsedItems = parts
+          .map((part) => parseSmartEntryOffline(part))
+          .filter((r): r is SmartParsedItem => r.module !== 'unknown');
+        if (parsedItems.length > 0) return { entries: parsedItems };
+      }
     }
   }
 
