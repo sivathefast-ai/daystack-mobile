@@ -1,5 +1,5 @@
 import { Calendar, ChevronLeft, ChevronRight, Clock } from 'lucide-react-native';
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useDaystackTheme } from '@/theme/ThemeProvider';
@@ -49,7 +49,12 @@ export function WorkoutDateTimePicker({
   const isPm = hours24 >= 12;
   const hour12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
 
+  const [focusedField, setFocusedField] = useState<'hour' | 'min' | null>(null);
+  const [hourDraft, setHourDraft] = useState('');
+  const [minDraft, setMinDraft] = useState('');
+
   const shiftDate = (deltaDays: number) => {
+    setFocusedField(null);
     const next = new Date(dt);
     next.setDate(dt.getDate() + deltaDays);
     onChangeIso(next.toISOString());
@@ -62,21 +67,45 @@ export function WorkoutDateTimePicker({
   };
 
   const handleHourInput = (raw: string) => {
-    const digits = raw.replace(/[^0-9]/g, '');
+    const digits = raw.replace(/[^0-9]/g, '').slice(0, 2);
+    setHourDraft(digits);
     if (!digits) return;
-    const h = Math.max(1, Math.min(12, Number(digits)));
+    const num = Number(digits);
+    if (num >= 1 && num <= 12) {
+      const nextH24 = isPm ? (num === 12 ? 12 : num + 12) : num === 12 ? 0 : num;
+      applyLocalTime(nextH24, minutes);
+    }
+  };
+
+  const commitHourOnBlur = () => {
+    setFocusedField(null);
+    const digits = hourDraft.replace(/[^0-9]/g, '');
+    if (!digits) return;
+    const h = Math.max(1, Math.min(12, Number(digits) || hour12));
     const nextH24 = isPm ? (h === 12 ? 12 : h + 12) : h === 12 ? 0 : h;
     applyLocalTime(nextH24, minutes);
   };
 
   const handleMinInput = (raw: string) => {
-    const digits = raw.replace(/[^0-9]/g, '');
+    const digits = raw.replace(/[^0-9]/g, '').slice(0, 2);
+    setMinDraft(digits);
+    if (!digits) return;
+    const num = Number(digits);
+    if (num >= 0 && num <= 59) {
+      applyLocalTime(hours24, num);
+    }
+  };
+
+  const commitMinOnBlur = () => {
+    setFocusedField(null);
+    const digits = minDraft.replace(/[^0-9]/g, '');
     if (!digits) return;
     const m = Math.max(0, Math.min(59, Number(digits)));
     applyLocalTime(hours24, m);
   };
 
   const toggleAmPm = () => {
+    setFocusedField(null);
     const nextH24 = isPm ? hours24 - 12 : (hours24 + 12) % 24;
     applyLocalTime(nextH24, minutes);
   };
@@ -141,13 +170,26 @@ export function WorkoutDateTimePicker({
           <TextInput
             keyboardType="number-pad"
             maxLength={2}
-            value={String(hour12).padStart(2, '0')}
+            selectTextOnFocus
+            value={
+              focusedField === 'hour'
+                ? hourDraft
+                : String(hour12).padStart(2, '0')
+            }
+            onFocus={() => {
+              setHourDraft(String(hour12).padStart(2, '0'));
+              setFocusedField('hour');
+            }}
+            onBlur={commitHourOnBlur}
             onChangeText={handleHourInput}
             style={[
               styles.numBox,
               {
                 backgroundColor: theme.bgPrimary,
-                borderColor: theme.borderSecondary,
+                borderColor:
+                  focusedField === 'hour'
+                    ? theme.borderBrandSolid
+                    : theme.borderSecondary,
                 color: theme.textPrimary,
               },
             ]}
@@ -156,13 +198,26 @@ export function WorkoutDateTimePicker({
           <TextInput
             keyboardType="number-pad"
             maxLength={2}
-            value={String(minutes).padStart(2, '0')}
+            selectTextOnFocus
+            value={
+              focusedField === 'min'
+                ? minDraft
+                : String(minutes).padStart(2, '0')
+            }
+            onFocus={() => {
+              setMinDraft(String(minutes).padStart(2, '0'));
+              setFocusedField('min');
+            }}
+            onBlur={commitMinOnBlur}
             onChangeText={handleMinInput}
             style={[
               styles.numBox,
               {
                 backgroundColor: theme.bgPrimary,
-                borderColor: theme.borderSecondary,
+                borderColor:
+                  focusedField === 'min'
+                    ? theme.borderBrandSolid
+                    : theme.borderSecondary,
                 color: theme.textPrimary,
               },
             ]}
@@ -223,6 +278,7 @@ export function WorkoutDateTimePicker({
             <Pressable
               key={p.label}
               onPress={() => {
+                setFocusedField(null);
                 if (p.isNow) {
                   onChangeIso(new Date().toISOString());
                 } else if (p.h24 !== undefined) {
