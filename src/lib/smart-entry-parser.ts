@@ -16,6 +16,7 @@ export type SmartWorkoutMuscle =
   | 'Legs'
   | 'Shoulders'
   | 'Arms'
+  | 'Wrists'
   | 'Neck'
   | 'Core'
   | 'Cardio'
@@ -31,6 +32,11 @@ export interface SmartExpenseResult {
   note: string;
 }
 
+export interface SmartWorkoutSetTarget {
+  weightKg?: number | null;
+  reps?: number | null;
+}
+
 export interface SmartWorkoutResult {
   module: 'workout';
   exercise: string;
@@ -39,6 +45,7 @@ export interface SmartWorkoutResult {
   reps: number | null;
   repRange?: string | null;
   weightKg: number | null;
+  setTargets?: SmartWorkoutSetTarget[] | null;
   durationMin: number | null;
   restSeconds?: number | null;
   supersetGroup?: string | null;
@@ -176,6 +183,7 @@ const VALID_WORKOUT_MUSCLES: SmartWorkoutMuscle[] = [
   'Legs',
   'Shoulders',
   'Arms',
+  'Wrists',
   'Neck',
   'Core',
   'Cardio',
@@ -196,15 +204,16 @@ Return ONLY valid JSON matching either a single object OR { "entries": [ ... ] }
   "merchant": string | null,
   "note": string
 }
-2. WORKOUT / EXERCISE (including multi-line programs, tables, supersets 6A/6B, rep ranges 3 × 5–8, rest times 90 sec / 2.5–3 min, RIR/RPE notes):
+2. WORKOUT / EXERCISE (including multi-line programs, tables, supersets 6A/6B, rep ranges 3 × 5–8, per-set different weights like 60kgx10, 70kgx8, 80kgx6 or 60/70/80kg, rest times 90 sec / 2.5–3 min, RIR/RPE notes):
 {
   "module": "workout",
   "exercise": string,
-  "muscleGroup": "Chest" | "Back" | "Legs" | "Shoulders" | "Arms" | "Neck" | "Core" | "Cardio" | "Full Body",
+  "muscleGroup": "Chest" | "Back" | "Legs" | "Shoulders" | "Arms" | "Wrists" | "Neck" | "Core" | "Cardio" | "Full Body",
   "sets": number | null,
   "reps": number | null,
   "repRange": string | null,
   "weightKg": number | null,
+  "setTargets": [{ "weightKg": number | null, "reps": number | null }] | null,
   "durationMin": number | null,
   "restSeconds": number | null,
   "supersetGroup": string | null,
@@ -308,6 +317,21 @@ export function validateSmartParseResult(raw: unknown): SmartParseResult {
       typeof obj.supersetGroup === 'string' && obj.supersetGroup.trim()
         ? obj.supersetGroup.trim()
         : null;
+    const setTargetsRaw = Array.isArray(obj.setTargets)
+      ? obj.setTargets
+          .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const rec = item as Record<string, unknown>;
+            return {
+              weightKg: toPosOrNull(rec.weightKg),
+              reps: toPosOrNull(rec.reps),
+            };
+          })
+          .filter(
+            (x): x is { weightKg: number | null; reps: number | null } =>
+              x !== null && (x.weightKg !== null || x.reps !== null)
+          )
+      : [];
     return {
       module: 'workout',
       exercise,
@@ -316,6 +340,7 @@ export function validateSmartParseResult(raw: unknown): SmartParseResult {
       reps: toPosOrNull(obj.reps),
       repRange,
       weightKg: toPosOrNull(obj.weightKg),
+      setTargets: setTargetsRaw.length > 0 ? setTargetsRaw : null,
       durationMin: toPosOrNull(obj.durationMin),
       restSeconds: toPosOrNull(obj.restSeconds),
       supersetGroup,
@@ -403,6 +428,7 @@ export function validateSmartParseBatchResult(raw: unknown): {
 }
 
 const WORKOUT_KEYWORDS: { pattern: RegExp; muscle: SmartWorkoutMuscle }[] = [
+  { pattern: /\b(reverse\s*wrist\s*curls?|wrist\s*(?:curls?|rollers?|extensions?|flexion|pronation|supination)|wrists?)\b/i, muscle: 'Wrists' },
   { pattern: /\b(pike\s*push[-\s]*ups?|overhead\s*press|ohp|shoulder\s*press|lateral\s*raises?|face\s*pulls?|rear\s*delts?|upright\s*rows?|arnold\s*press|front\s*raises?)\b/i, muscle: 'Shoulders' },
   { pattern: /\b(bench\s*press|incline.*press|chest\s*press|chest\s*fly|cable\s*fly|pec\s*deck|push[-\s]*ups?)\b/i, muscle: 'Chest' },
   { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|lat\s*pulldown|barbell\s*row|seal\s*row|machine\s*row|cable\s*row|t-bar\s*row|rows?)\b/i, muscle: 'Back' },
@@ -626,7 +652,13 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
     }
   }
 
-  // Fallback for single-space lines (including collapsed-tab copy-paste)
+  // Fallback for single-space lines (including collapsed-tab copy-paste & per-set weights)
+  const multiWeightRepPairs = Array.from(
+    inputText.matchAll(/\b(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\s*[x×]\s*(\d+)\b/gi)
+  );
+  const slashWeightsMatch = inputText.match(
+    /\b(\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)+)\s*(kg|kgs|lbs?|pounds?)\b/i
+  );
   const setsXRepsMatch = inputText.match(setsXRepsRe);
   const weightMatch = inputText.match(weightRe);
   const matchedWorkoutRule = WORKOUT_KEYWORDS.find((k) => k.pattern.test(inputText));
@@ -634,6 +666,8 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
     matchedWorkoutRule ||
       setsXRepsMatch ||
       weightMatch ||
+      multiWeightRepPairs.length > 0 ||
+      slashWeightsMatch ||
       /\b(RIR|RPE|superset)\b/i.test(inputText)
   );
   if (!hasWorkoutCue) return null;
@@ -649,21 +683,55 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
     working = working.slice(0, rirMatch.index).trim();
   }
 
-  const sets = setsXRepsMatch
+  let sets = setsXRepsMatch
     ? Number(setsXRepsMatch[1])
     : setsOnlyRe.exec(working)
       ? Number(setsOnlyRe.exec(working)![1])
       : null;
   const rMin = setsXRepsMatch ? Number(setsXRepsMatch[2]) : null;
   const rMax = setsXRepsMatch?.[3] ? Number(setsXRepsMatch[3]) : null;
-  const reps = rMax ?? rMin ?? null;
+  let reps = rMax ?? rMin ?? null;
   const repRange = rMin !== null && rMax !== null ? `${rMin}-${rMax}` : null;
 
-  const weightKg = weightMatch
+  let weightKg = weightMatch
     ? /^lbs?|pounds?$/i.test(weightMatch[2])
       ? Math.round((Number(weightMatch[1]) / 2.20462) * 10) / 10
       : Number(weightMatch[1])
     : null;
+
+  let setTargets: SmartWorkoutSetTarget[] | null = null;
+  if (multiWeightRepPairs.length >= 2) {
+    setTargets = multiWeightRepPairs.map((m) => ({
+      weightKg: /^lbs?|pounds?$/i.test(m[2])
+        ? Math.round((Number(m[1]) / 2.20462) * 10) / 10
+        : Number(m[1]),
+      reps: Number(m[3]),
+    }));
+    sets = setTargets.length;
+    weightKg = setTargets[0]?.weightKg ?? weightKg;
+    reps = setTargets[0]?.reps ?? reps;
+    working = working.replace(
+      /\b(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\s*[x×]\s*(\d+)\b/gi,
+      ' '
+    );
+  } else if (slashWeightsMatch) {
+    const unit = slashWeightsMatch[2];
+    const parts = slashWeightsMatch[1]
+      .split('/')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (parts.length >= 2) {
+      setTargets = parts.map((val) => ({
+        weightKg: /^lbs?|pounds?$/i.test(unit)
+          ? Math.round((val / 2.20462) * 10) / 10
+          : val,
+        reps,
+      }));
+      sets = setTargets.length;
+      weightKg = setTargets[0]?.weightKg ?? weightKg;
+      working = working.replace(slashWeightsMatch[0], ' ');
+    }
+  }
 
   const muscleGroup = matchedWorkoutRule?.muscle ?? 'Full Body';
   let restSeconds: number | null = null;
@@ -701,6 +769,7 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
     .replace(setsXRepsRe, ' ')
     .replace(setsOnlyRe, ' ')
     .replace(weightRe, ' ')
+    .replace(/[,;]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -718,6 +787,7 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
     reps,
     repRange,
     weightKg,
+    setTargets,
     durationMin,
     restSeconds,
     supersetGroup,
@@ -878,6 +948,7 @@ export function parseSmartEntryBatchOffline(input: string): {
         line.includes('\t') ||
         /\s{2,}/.test(line) ||
         /\d+\s*[x×]\s*\d+/i.test(line) ||
+        /\d+\s*(?:kg|kgs|lbs?)\s*[x×]/i.test(line) ||
         /\b(?:RIR|RPE|superset)\b/i.test(line) ||
         /^(?:note|memo|idea|jot|todo|task)\b/i.test(line) ||
         /\b(debited|credited|a\/c|acct|vpa|avl\s*bal|ref\s*no|utr)\b/i.test(line);
@@ -903,6 +974,7 @@ export function parseSmartEntryBatchOffline(input: string): {
     const hasStructuredSingleLine =
       trimmed.includes('\t') ||
       /\d+\s*[x×]\s*\d+/i.test(trimmed) ||
+      /\d+\s*(?:kg|kgs|lbs?)\s*[x×]/i.test(trimmed) ||
       /\b(?:RIR|RPE|superset)\b/i.test(trimmed) ||
       /^(?:note|memo|idea|jot|todo|task)\b/i.test(trimmed);
 

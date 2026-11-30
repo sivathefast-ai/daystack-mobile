@@ -58,10 +58,21 @@ const FRONT_ZONES: { muscle: MuscleGroup; anchor: MuscleAnchor }[] = [
     muscle: 'Forearms',
     anchor: {
       x: 178,
-      y: 172,
+      y: 170,
       hitBoxes: [
-        { x1: 24, y1: 150, x2: 62, y2: 198 },
-        { x1: 158, y1: 150, x2: 196, y2: 198 },
+        { x1: 24, y1: 150, x2: 62, y2: 189 },
+        { x1: 158, y1: 150, x2: 196, y2: 189 },
+      ],
+    },
+  },
+  {
+    muscle: 'Wrists',
+    anchor: {
+      x: 185,
+      y: 196,
+      hitBoxes: [
+        { x1: 20, y1: 190, x2: 52, y2: 215 },
+        { x1: 168, y1: 190, x2: 200, y2: 215 },
       ],
     },
   },
@@ -114,10 +125,21 @@ const BACK_ZONES: { muscle: MuscleGroup; anchor: MuscleAnchor }[] = [
     muscle: 'Forearms',
     anchor: {
       x: 178,
-      y: 172,
+      y: 170,
       hitBoxes: [
-        { x1: 24, y1: 150, x2: 62, y2: 198 },
-        { x1: 158, y1: 150, x2: 196, y2: 198 },
+        { x1: 24, y1: 150, x2: 62, y2: 189 },
+        { x1: 158, y1: 150, x2: 196, y2: 189 },
+      ],
+    },
+  },
+  {
+    muscle: 'Wrists',
+    anchor: {
+      x: 185,
+      y: 196,
+      hitBoxes: [
+        { x1: 20, y1: 190, x2: 52, y2: 215 },
+        { x1: 168, y1: 190, x2: 200, y2: 215 },
       ],
     },
   },
@@ -502,8 +524,20 @@ export function MuscleBodyDiagram({
               onSelectMuscle={onSelectMuscle}
               interactive={interactive}
             >
-              <Path d="M44,150 L60,152 L42,195 L30,192 Z" />
-              <Path d="M176,150 L160,152 L178,195 L190,192 Z" />
+              <Path d="M44,150 L60,152 L44,189 L31,186 Z" />
+              <Path d="M176,150 L160,152 L176,189 L189,186 Z" />
+            </HoloMuscleRegion>
+
+            {/* Wrists */}
+            <HoloMuscleRegion
+              muscle="Wrists"
+              recoveryMap={recoveryMap}
+              selectedMuscle={selectedMuscle}
+              onSelectMuscle={onSelectMuscle}
+              interactive={interactive}
+            >
+              <Path d="M31,188 L44,191 L41,200 L28,197 Z" />
+              <Path d="M189,188 L176,191 L179,200 L192,197 Z" />
             </HoloMuscleRegion>
 
             {/* Core */}
@@ -643,8 +677,20 @@ export function MuscleBodyDiagram({
               onSelectMuscle={onSelectMuscle}
               interactive={interactive}
             >
-              <Path d="M44,150 L60,152 L42,195 L30,192 Z" />
-              <Path d="M176,150 L160,152 L178,195 L190,192 Z" />
+              <Path d="M44,150 L60,152 L44,189 L31,186 Z" />
+              <Path d="M176,150 L160,152 L176,189 L189,186 Z" />
+            </HoloMuscleRegion>
+
+            {/* Wrists */}
+            <HoloMuscleRegion
+              muscle="Wrists"
+              recoveryMap={recoveryMap}
+              selectedMuscle={selectedMuscle}
+              onSelectMuscle={onSelectMuscle}
+              interactive={interactive}
+            >
+              <Path d="M31,188 L44,191 L41,200 L28,197 Z" />
+              <Path d="M189,188 L176,191 L179,200 L192,197 Z" />
             </HoloMuscleRegion>
 
             {/* Glutes */}

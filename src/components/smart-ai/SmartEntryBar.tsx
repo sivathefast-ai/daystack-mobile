@@ -25,6 +25,7 @@ import {
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
 import type { TransactionType } from '@/features/expense-tracker/types/finance';
+import { WorkoutDateTimePicker } from '@/features/fitness-tracker/components/WorkoutDateTimePicker';
 import {
   saveSmartWorkoutBatch,
   useFitnessState,
@@ -68,6 +69,7 @@ const WORKOUT_MUSCLE_CHOICES: SmartWorkoutMuscle[] = [
   'Chest',
   'Shoulders',
   'Arms',
+  'Wrists',
   'Legs',
   'Core',
   'Cardio',
@@ -109,6 +111,8 @@ type SmartDraftItem =
       reps: string;
       repRange: string;
       weightKg: string;
+      setTargets: { weightKg: string; reps: string }[];
+      showPerSet: boolean;
       restSeconds: string;
       durationMin: string;
       supersetGroup: string;
@@ -143,6 +147,10 @@ export function SmartEntryBar({
 
   const [inputText, setInputText] = useState('');
   const [workoutBatchTitle, setWorkoutBatchTitle] = useState('');
+  const [workoutPerformedIso, setWorkoutPerformedIso] = useState(() =>
+    new Date().toISOString()
+  );
+  const [workoutDurationMin, setWorkoutDurationMin] = useState('45');
   const [isParsing, setIsParsing] = useState(false);
   const [parseSource, setParseSource] = useState<'offline' | 'ai' | null>(null);
   const [modelLabel, setModelLabel] = useState<string | null>(null);
@@ -226,15 +234,38 @@ export function SmartEntryBar({
         };
       }
       if (item.module === 'workout') {
+        const parsedSetTargets = Array.isArray(item.setTargets)
+          ? item.setTargets.map((st) => ({
+              weightKg:
+                st.weightKg !== null && st.weightKg !== undefined
+                  ? String(st.weightKg)
+                  : item.weightKg !== null
+                    ? String(item.weightKg)
+                    : '',
+              reps:
+                st.reps !== null && st.reps !== undefined
+                  ? String(st.reps)
+                  : item.reps !== null
+                    ? String(item.reps)
+                    : '',
+            }))
+          : [];
         return {
           draftId,
           module: 'workout',
           exercise: item.exercise,
           muscleGroup: item.muscleGroup,
-          sets: item.sets !== null ? String(item.sets) : '3',
+          sets:
+            parsedSetTargets.length > 0
+              ? String(parsedSetTargets.length)
+              : item.sets !== null
+                ? String(item.sets)
+                : '3',
           reps: item.reps !== null ? String(item.reps) : '',
           repRange: item.repRange ?? '',
           weightKg: item.weightKg !== null ? String(item.weightKg) : '',
+          setTargets: parsedSetTargets,
+          showPerSet: parsedSetTargets.length > 0,
           restSeconds:
             item.restSeconds !== null && item.restSeconds !== undefined
               ? String(item.restSeconds)
@@ -295,6 +326,7 @@ export function SmartEntryBar({
           ? result.entries.find((e) => e.module === 'workout')?.exercise ?? 'Quick Workout'
           : `Imported Split (${woCount} exercises)`
       );
+      setWorkoutPerformedIso(new Date().toISOString());
     }
     setDrafts(builtDrafts);
   };
@@ -486,16 +518,32 @@ export function SmartEntryBar({
       const n = Number(raw);
       return Number.isFinite(n) && n > 0 ? n : null;
     };
+    const durNum = Number(workoutDurationMin);
     const res = saveSmartWorkoutBatch({
       mode,
       workoutName: workoutBatchTitle,
+      performedAtIso: mode === 'completed' ? workoutPerformedIso : undefined,
+      durationMinutes:
+        mode === 'completed' && Number.isFinite(durNum) && durNum > 0
+          ? durNum
+          : undefined,
       items: woDrafts.map((d) => ({
         exercise: d.exercise,
         muscleGroup: d.muscleGroup,
-        sets: toPosOrNull(d.sets),
+        sets:
+          d.setTargets.length > 0
+            ? d.setTargets.length
+            : toPosOrNull(d.sets),
         reps: toPosOrNull(d.reps),
         repRange: d.repRange.trim() || null,
         weightKg: toPosOrNull(d.weightKg),
+        setTargets:
+          d.setTargets.length > 0
+            ? d.setTargets.map((st) => ({
+                weightKg: toPosOrNull(st.weightKg),
+                reps: toPosOrNull(st.reps),
+              }))
+            : null,
         durationMin: toPosOrNull(d.durationMin),
         restSeconds: toPosOrNull(d.restSeconds),
         supersetGroup: d.supersetGroup.trim() || null,
@@ -1082,6 +1130,172 @@ export function SmartEntryBar({
                     </View>
                   </View>
 
+                  {/* Per-Set Different Weights & Reps */}
+                  <View style={{ gap: 6 }}>
+                    <View style={styles.headerRow}>
+                      <Pressable
+                        onPress={() => {
+                          if (!draft.showPerSet && draft.setTargets.length === 0) {
+                            const count = Math.max(
+                              1,
+                              Math.min(12, Number(draft.sets) || 3)
+                            );
+                            const initial = Array.from({ length: count }).map(
+                              () => ({
+                                weightKg: draft.weightKg,
+                                reps: draft.reps,
+                              })
+                            );
+                            updateWorkoutDraft(draft.draftId, {
+                              showPerSet: true,
+                              setTargets: initial,
+                            });
+                          } else {
+                            updateWorkoutDraft(draft.draftId, {
+                              showPerSet: !draft.showPerSet,
+                            });
+                          }
+                        }}
+                        style={[
+                          styles.miniChip,
+                          {
+                            backgroundColor: draft.showPerSet
+                              ? theme.utility.indigo.bg
+                              : theme.bgPrimary,
+                            borderColor: draft.showPerSet
+                              ? theme.utility.indigo.border
+                              : theme.borderSecondary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: draft.showPerSet
+                              ? theme.utility.indigo.text
+                              : theme.textSecondary,
+                          }}
+                        >
+                          {draft.showPerSet
+                            ? 'Hide Per-Set Weights'
+                            : '+ Different Weight Per Set'}
+                        </Text>
+                      </Pressable>
+                      {draft.showPerSet ? (
+                        <Pressable
+                          onPress={() => {
+                            const last =
+                              draft.setTargets[draft.setTargets.length - 1];
+                            const nextTargets = [
+                              ...draft.setTargets,
+                              {
+                                weightKg: last?.weightKg ?? draft.weightKg,
+                                reps: last?.reps ?? draft.reps,
+                              },
+                            ];
+                            updateWorkoutDraft(draft.draftId, {
+                              setTargets: nextTargets,
+                              sets: String(nextTargets.length),
+                            });
+                          }}
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: theme.bgPrimary,
+                              borderColor: theme.borderSecondary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '700',
+                              color: theme.textPrimary,
+                            }}
+                          >
+                            + Add Set
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    {draft.showPerSet
+                      ? draft.setTargets.map((st, stIdx) => (
+                          <View
+                            key={`${draft.draftId}-st-${stIdx}`}
+                            style={styles.rowGap}
+                          >
+                            <Text
+                              style={[
+                                styles.tinyText,
+                                {
+                                  color: theme.textTertiary,
+                                  width: 38,
+                                  fontWeight: '700',
+                                },
+                              ]}
+                            >
+                              Set {stIdx + 1}
+                            </Text>
+                            <View style={{ flex: 1 }}>
+                              <Input
+                                placeholder="kg"
+                                keyboardType="decimal-pad"
+                                value={st.weightKg}
+                                onChangeText={(v) => {
+                                  const next = draft.setTargets.map((row, idx) =>
+                                    idx === stIdx ? { ...row, weightKg: v } : row
+                                  );
+                                  updateWorkoutDraft(draft.draftId, {
+                                    setTargets: next,
+                                  });
+                                }}
+                              />
+                            </View>
+                            <Text
+                              style={[
+                                styles.tinyText,
+                                { color: theme.textTertiary },
+                              ]}
+                            >
+                              ×
+                            </Text>
+                            <View style={{ flex: 1 }}>
+                              <Input
+                                placeholder="reps"
+                                keyboardType="number-pad"
+                                value={st.reps}
+                                onChangeText={(v) => {
+                                  const next = draft.setTargets.map((row, idx) =>
+                                    idx === stIdx ? { ...row, reps: v } : row
+                                  );
+                                  updateWorkoutDraft(draft.draftId, {
+                                    setTargets: next,
+                                  });
+                                }}
+                              />
+                            </View>
+                            {draft.setTargets.length > 1 ? (
+                              <Pressable
+                                onPress={() => {
+                                  const next = draft.setTargets.filter(
+                                    (_, idx) => idx !== stIdx
+                                  );
+                                  updateWorkoutDraft(draft.draftId, {
+                                    setTargets: next,
+                                    sets: String(next.length),
+                                  });
+                                }}
+                              >
+                                <Trash2 size={14} color={theme.textQuaternary} />
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ))
+                      : null}
+                  </View>
+
                   <Input
                     label="Notes / RIR"
                     value={draft.notes}
@@ -1412,6 +1626,13 @@ export function SmartEntryBar({
                 placeholder="e.g. Upper Hybrid Day"
                 value={workoutBatchTitle}
                 onChangeText={setWorkoutBatchTitle}
+              />
+              <WorkoutDateTimePicker
+                label="When Performed (for Log Completed & Recovery)"
+                valueIso={workoutPerformedIso}
+                onChangeIso={setWorkoutPerformedIso}
+                durationMinutes={workoutDurationMin}
+                onChangeDurationMinutes={setWorkoutDurationMin}
               />
               <View style={styles.rowGap}>
                 <Button

@@ -58,6 +58,7 @@ const FRONT_MUSCLES = new Set<MuscleGroup>([
   'Chest',
   'Biceps',
   'Forearms',
+  'Wrists',
   'Core',
   'Quads',
   'Calves',

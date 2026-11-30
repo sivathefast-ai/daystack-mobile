@@ -263,90 +263,207 @@ function RoutineModalBody({
             </Text>
             {items.map((item) => {
               const ex = exerciseMap[item.exerciseId];
-              return (
+                return (
                 <View
                   key={item.id}
                   style={[
-                    styles.exRow,
+                    styles.exCard,
                     {
                       backgroundColor: theme.bgSecondary,
                       borderColor: theme.borderSecondary,
                     },
                   ]}
                 >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text
-                      style={[styles.exTitle, { color: theme.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      {ex?.name ?? item.exerciseId}
-                    </Text>
-                    <Text
-                      style={[styles.tinyText, { color: theme.textTertiary }]}
-                    >
-                      {item.sets.length} set(s) · Rest {item.restSeconds}s
-                    </Text>
-                  </View>
-                  <View style={styles.stepper}>
-                    <Pressable
-                      onPress={() => adjustSetCount(item.id, -1)}
-                      style={[
-                        styles.stepBtn,
-                        { borderColor: theme.borderSecondary },
-                      ]}
-                    >
-                      <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                        -
+                  <View style={styles.exRowHeader}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={[styles.exTitle, { color: theme.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {ex?.name ?? item.exerciseId}
                       </Text>
-                    </Pressable>
-                    <TextInput
-                      keyboardType="number-pad"
-                      value={String(item.sets[0]?.targetReps ?? 10)}
-                      onChangeText={(v) => {
-                        const reps = Math.max(1, Number(v) || 1);
-                        setItems((prev) =>
-                          prev.map((p) =>
-                            p.id === item.id
-                              ? {
-                                  ...p,
-                                  sets: p.sets.map((s) => ({
-                                    ...s,
-                                    targetReps: reps,
-                                  })),
-                                }
-                              : p
-                          )
-                        );
-                      }}
-                      style={[
-                        styles.repsInput,
-                        {
-                          backgroundColor: theme.bgPrimary,
-                          borderColor: theme.borderSecondary,
-                          color: theme.textPrimary,
-                        },
-                      ]}
-                    />
-                    <Pressable
-                      onPress={() => adjustSetCount(item.id, 1)}
-                      style={[
-                        styles.stepBtn,
-                        { borderColor: theme.borderSecondary },
-                      ]}
-                    >
-                      <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                        +
+                      <Text
+                        style={[styles.tinyText, { color: theme.textTertiary }]}
+                      >
+                        {item.sets.length} set(s) · Rest {item.restSeconds}s
                       </Text>
+                    </View>
+                    <View style={styles.stepper}>
+                      <Pressable
+                        onPress={() => adjustSetCount(item.id, -1)}
+                        style={[
+                          styles.stepBtn,
+                          { borderColor: theme.borderSecondary },
+                        ]}
+                      >
+                        <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                          -
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => adjustSetCount(item.id, 1)}
+                        style={[
+                          styles.stepBtn,
+                          { borderColor: theme.borderSecondary },
+                        ]}
+                      >
+                        <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                          +
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        setItems((prev) => prev.filter((p) => p.id !== item.id))
+                      }
+                      hitSlop={6}
+                    >
+                      <Trash2 size={15} color={theme.textQuaternary} />
                     </Pressable>
                   </View>
-                  <Pressable
-                    onPress={() =>
-                      setItems((prev) => prev.filter((p) => p.id !== item.id))
-                    }
-                    hitSlop={6}
-                  >
-                    <Trash2 size={15} color={theme.textQuaternary} />
-                  </Pressable>
+
+                  <View style={{ gap: 6 }}>
+                    {item.sets.map((s, sIdx) => (
+                      <View key={s.id} style={styles.perSetRow}>
+                        <Text
+                          style={[
+                            styles.tinyText,
+                            { color: theme.textTertiary, width: 26, fontWeight: '700' },
+                          ]}
+                        >
+                          S{sIdx + 1}
+                        </Text>
+                        {ex?.trackingType === 'duration' ? (
+                          <TextInput
+                            keyboardType="number-pad"
+                            placeholder="Sec"
+                            placeholderTextColor={theme.textPlaceholder}
+                            value={
+                              s.targetDurationSec !== undefined
+                                ? String(s.targetDurationSec)
+                                : ''
+                            }
+                            onChangeText={(v) => {
+                              const sec = v ? Math.max(0, Number(v) || 0) : undefined;
+                              setItems((prev) =>
+                                prev.map((p) =>
+                                  p.id !== item.id
+                                    ? p
+                                    : {
+                                        ...p,
+                                        sets: p.sets.map((cur) =>
+                                          cur.id === s.id
+                                            ? { ...cur, targetDurationSec: sec }
+                                            : cur
+                                        ),
+                                      }
+                                )
+                              );
+                            }}
+                            style={[
+                              styles.repsInput,
+                              {
+                                width: 64,
+                                backgroundColor: theme.bgPrimary,
+                                borderColor: theme.borderSecondary,
+                                color: theme.textPrimary,
+                              },
+                            ]}
+                          />
+                        ) : (
+                          <>
+                            <TextInput
+                              keyboardType="decimal-pad"
+                              placeholder="Wt"
+                              placeholderTextColor={theme.textPlaceholder}
+                              value={
+                                s.targetWeight !== undefined
+                                  ? String(s.targetWeight)
+                                  : ''
+                              }
+                              onChangeText={(v) => {
+                                const w = v ? Number(v) : undefined;
+                                setItems((prev) =>
+                                  prev.map((p) =>
+                                    p.id !== item.id
+                                      ? p
+                                      : {
+                                          ...p,
+                                          sets: p.sets.map((cur) =>
+                                            cur.id === s.id
+                                              ? {
+                                                  ...cur,
+                                                  targetWeight:
+                                                    w !== undefined &&
+                                                    Number.isFinite(w)
+                                                      ? w
+                                                      : undefined,
+                                                }
+                                              : cur
+                                          ),
+                                        }
+                                  )
+                                );
+                              }}
+                              style={[
+                                styles.repsInput,
+                                {
+                                  width: 56,
+                                  backgroundColor: theme.bgPrimary,
+                                  borderColor: theme.borderSecondary,
+                                  color: theme.textPrimary,
+                                },
+                              ]}
+                            />
+                            <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                              ×
+                            </Text>
+                            <TextInput
+                              keyboardType="number-pad"
+                              placeholder="Reps"
+                              placeholderTextColor={theme.textPlaceholder}
+                              value={
+                                s.targetReps !== undefined
+                                  ? String(s.targetReps)
+                                  : ''
+                              }
+                              onChangeText={(v) => {
+                                const reps = v
+                                  ? Math.max(1, Number(v) || 1)
+                                  : undefined;
+                                setItems((prev) =>
+                                  prev.map((p) =>
+                                    p.id !== item.id
+                                      ? p
+                                      : {
+                                          ...p,
+                                          sets: p.sets.map((cur) =>
+                                            cur.id === s.id
+                                              ? { ...cur, targetReps: reps }
+                                              : cur
+                                          ),
+                                        }
+                                  )
+                                );
+                              }}
+                              style={[
+                                styles.repsInput,
+                                {
+                                  width: 52,
+                                  backgroundColor: theme.bgPrimary,
+                                  borderColor: theme.borderSecondary,
+                                  color: theme.textPrimary,
+                                },
+                              ]}
+                            />
+                            <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                              reps
+                            </Text>
+                          </>
+                        )}
+                      </View>
+                    ))}
+                  </View>
                 </View>
               );
             })}
@@ -483,14 +600,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  exRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.sm,
+  exCard: {
     borderRadius: Radius.lg,
     borderWidth: 1,
     paddingHorizontal: Space.md,
     paddingVertical: Space.sm,
+    gap: Space.sm,
+  },
+  exRowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.sm,
+  },
+  perSetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   exTitle: {
     fontSize: 13,

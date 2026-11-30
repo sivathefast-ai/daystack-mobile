@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -26,6 +27,7 @@ import type {
   DistanceUnit,
   Exercise,
   WeightUnit,
+  WorkoutExerciseLog,
   WorkoutSession,
 } from '../types/fitness';
 import {
@@ -34,6 +36,7 @@ import {
   formatVolume,
   toLocalDateKey,
 } from '../utils/fitness';
+import { WorkoutDateTimePicker } from './WorkoutDateTimePicker';
 
 interface WorkoutDetailModalProps {
   visible: boolean;
@@ -60,6 +63,9 @@ export function WorkoutDetailModal({
   const [editingInfo, setEditingInfo] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftCompletedIso, setDraftCompletedIso] = useState('');
+  const [draftDurationMin, setDraftDurationMin] = useState('45');
+  const [draftExercises, setDraftExercises] = useState<WorkoutExerciseLog[]>([]);
 
   if (!workout) return null;
 
@@ -68,14 +74,55 @@ export function WorkoutDetailModal({
   const startEditing = () => {
     setDraftName(workout.name);
     setDraftNotes(workout.notes ?? '');
+    setDraftCompletedIso(workout.completedAt ?? workout.startedAt);
+    setDraftDurationMin(
+      String(Math.max(1, Math.round((workout.durationSec || 2700) / 60)))
+    );
+    setDraftExercises(
+      workout.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map((s) => ({ ...s })),
+      }))
+    );
     setEditingInfo(true);
   };
 
+  const updateDraftSet = (
+    exLogId: string,
+    setId: string,
+    patch: { weight?: number; reps?: number }
+  ) => {
+    setDraftExercises((prev) =>
+      prev.map((ex) =>
+        ex.id !== exLogId
+          ? ex
+          : {
+              ...ex,
+              sets: ex.sets.map((s) => (s.id === setId ? { ...s, ...patch } : s)),
+            }
+      )
+    );
+  };
+
   const saveEditInfo = () => {
+    const durMin = Math.max(1, Number(draftDurationMin) || 45);
+    const durSec = Math.round(durMin * 60);
+    const compMs = new Date(draftCompletedIso).getTime();
+    const resolvedCompletedAt = Number.isFinite(compMs)
+      ? new Date(compMs).toISOString()
+      : workout.completedAt ?? workout.startedAt;
+    const resolvedStartedAt = new Date(
+      new Date(resolvedCompletedAt).getTime() - durSec * 1000
+    ).toISOString();
+
     updateWorkoutSession(workout.id, (cur) => ({
       ...cur,
       name: draftName.trim() || cur.name,
       notes: draftNotes.trim() || undefined,
+      startedAt: resolvedStartedAt,
+      completedAt: resolvedCompletedAt,
+      durationSec: durSec,
+      exercises: draftExercises,
     }));
     setEditingInfo(false);
   };
@@ -112,6 +159,13 @@ export function WorkoutDetailModal({
                 {formatLocalDate(
                   toLocalDateKey(workout.completedAt ?? workout.startedAt)
                 )}{' '}
+                ·{' '}
+                {new Date(
+                  workout.completedAt ?? workout.startedAt
+                ).toLocaleTimeString('en-US', {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}{' '}
                 · {formatDurationVerbose(workout.durationSec)}
               </Text>
             </View>
@@ -147,6 +201,87 @@ export function WorkoutDetailModal({
                   value={draftNotes}
                   onChangeText={setDraftNotes}
                 />
+                <WorkoutDateTimePicker
+                  label="Session Date & Time"
+                  valueIso={draftCompletedIso}
+                  onChangeIso={setDraftCompletedIso}
+                  durationMinutes={draftDurationMin}
+                  onChangeDurationMinutes={setDraftDurationMin}
+                />
+                <Text
+                  style={[styles.tinyText, { color: theme.textSecondary, fontWeight: '700' }]}
+                >
+                  Edit Per-Set Weight & Reps
+                </Text>
+                {draftExercises.map((exLog) => {
+                  const ex = exMap[exLog.exerciseId];
+                  const tType = ex?.trackingType ?? 'weight_reps';
+                  if (tType === 'duration' || tType === 'distance_time') {
+                    return null;
+                  }
+                  return (
+                    <View key={exLog.id} style={{ gap: 6 }}>
+                      <Text
+                        style={[styles.tinyText, { color: theme.textPrimary, fontWeight: '700' }]}
+                      >
+                        {ex?.name ?? exLog.exerciseId}
+                      </Text>
+                      {exLog.sets.map((s, sIdx) => (
+                        <View key={s.id} style={styles.editSetRow}>
+                          <Text
+                            style={[styles.tinyText, { color: theme.textTertiary, width: 28 }]}
+                          >
+                            S{sIdx + 1}
+                          </Text>
+                          <TextInput
+                            keyboardType="decimal-pad"
+                            placeholder={weightUnit}
+                            placeholderTextColor={theme.textPlaceholder}
+                            value={s.weight !== undefined ? String(s.weight) : ''}
+                            onChangeText={(v) =>
+                              updateDraftSet(exLog.id, s.id, {
+                                weight: v ? Number(v) : undefined,
+                              })
+                            }
+                            style={[
+                              styles.editNumInput,
+                              {
+                                backgroundColor: theme.bgPrimary,
+                                borderColor: theme.borderSecondary,
+                                color: theme.textPrimary,
+                              },
+                            ]}
+                          />
+                          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                            {weightUnit} ×
+                          </Text>
+                          <TextInput
+                            keyboardType="number-pad"
+                            placeholder="reps"
+                            placeholderTextColor={theme.textPlaceholder}
+                            value={s.reps !== undefined ? String(s.reps) : ''}
+                            onChangeText={(v) =>
+                              updateDraftSet(exLog.id, s.id, {
+                                reps: v ? Number(v) : undefined,
+                              })
+                            }
+                            style={[
+                              styles.editNumInput,
+                              {
+                                backgroundColor: theme.bgPrimary,
+                                borderColor: theme.borderSecondary,
+                                color: theme.textPrimary,
+                              },
+                            ]}
+                          />
+                          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                            reps
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  );
+                })}
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Button
                     label="Cancel"
@@ -427,6 +562,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  editSetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  editNumInput: {
+    width: 58,
+    height: 32,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '700',
   },
   footer: {
     flexDirection: 'row',

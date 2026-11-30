@@ -116,7 +116,14 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
     : [];
   const storedMap = new Map(storedExercises.map((e) => [e.id, e]));
   for (const seed of defaults.exercises) {
-    if (!storedMap.has(seed.id)) {
+    const existing = storedMap.get(seed.id);
+    if (!existing) {
+      storedMap.set(seed.id, seed);
+    } else if (
+      seed.id === 'ex-wrist-curl' &&
+      !existing.isCustom &&
+      existing.primaryMuscle === 'Forearms'
+    ) {
       storedMap.set(seed.id, seed);
     }
   }
@@ -521,18 +528,11 @@ export function discardActiveWorkout() {
 
 export function finishActiveWorkout(options: {
   updateBaseRoutine: boolean;
+  completedAtIso?: string;
+  durationSecOverride?: number;
 }): { savedSession: WorkoutSession; prs: WorkoutPRRecord[] } | null {
   const active = clientData.activeWorkout;
   if (!active) return null;
-
-  const completedAt = new Date().toISOString();
-  const durationSec = Math.max(
-    1,
-    Math.floor(
-      (new Date(completedAt).getTime() - new Date(active.startedAt).getTime()) /
-        1000
-    )
-  );
 
   const cleanedExercises: WorkoutExerciseLog[] = active.exercises
     .map((ex, idx) => ({
@@ -541,6 +541,30 @@ export function finishActiveWorkout(options: {
       sets: ex.sets.filter((s) => s.completed),
     }))
     .filter((ex) => ex.sets.length > 0);
+
+  const completedAt = options.completedAtIso ?? new Date().toISOString();
+  const completedMs = new Date(completedAt).getTime();
+  const startedMs = new Date(active.startedAt).getTime();
+
+  let durationSec: number;
+  if (
+    typeof options.durationSecOverride === 'number' &&
+    options.durationSecOverride > 0
+  ) {
+    durationSec = Math.round(options.durationSecOverride);
+  } else if (options.completedAtIso) {
+    const totalCompletedSets = cleanedExercises.reduce(
+      (sum, ex) => sum + ex.sets.length,
+      0
+    );
+    durationSec = Math.max(300, totalCompletedSets * 120);
+  } else {
+    durationSec = Math.max(1, Math.floor((completedMs - startedMs) / 1000));
+  }
+
+  const resolvedStartedAt = options.completedAtIso
+    ? new Date(completedMs - durationSec * 1000).toISOString()
+    : active.startedAt;
 
   const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
   const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
@@ -562,7 +586,7 @@ export function finishActiveWorkout(options: {
     name: active.name.trim() || 'Workout',
     routineId: active.routineId,
     splitSlotIndex: active.splitSlotIndex,
-    startedAt: active.startedAt,
+    startedAt: resolvedStartedAt,
     completedAt,
     durationSec,
     notes: active.notes?.trim() || undefined,
@@ -608,7 +632,9 @@ export function finishActiveWorkout(options: {
 
   void persistState({
     ...clientData,
-    workouts: [savedSession, ...clientData.workouts],
+    workouts: [savedSession, ...clientData.workouts].sort((a, b) =>
+      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+    ),
     routines: updatedRoutines,
     activeWorkout: null,
     nextSplitSlotIndex: null,
@@ -622,21 +648,36 @@ export function updateWorkoutSession(
   updater: (session: WorkoutSession) => WorkoutSession
 ) {
   const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
-  void persistState({
-    ...clientData,
-    workouts: clientData.workouts.map((w) => {
+  const nextWorkouts = clientData.workouts
+    .map((w) => {
       if (w.id !== workoutId) return w;
       const next = updater(w);
       const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
         next.exercises,
         exercisesMap
       );
+      const otherWorkouts = clientData.workouts.filter((o) => o.id !== w.id);
+      const prs = detectWorkoutPRs(
+        next.id,
+        next.exercises,
+        otherWorkouts,
+        exercisesMap,
+        clientData.preferences,
+        next.completedAt ?? next.startedAt
+      );
       return {
         ...next,
         totalVolume,
         completedSetsCount,
+        prsAchieved: prs,
       };
-    }),
+    })
+    .sort((a, b) =>
+      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+    );
+  void persistState({
+    ...clientData,
+    workouts: nextWorkouts,
   });
 }
 
@@ -1021,6 +1062,7 @@ export interface SmartWorkoutImportItem {
   reps: number | null;
   repRange?: string | null;
   weightKg: number | null;
+  setTargets?: { weightKg?: number | null; reps?: number | null }[] | null;
   durationMin: number | null;
   restSeconds?: number | null;
   supersetGroup?: string | null;
@@ -1032,6 +1074,9 @@ function resolveMuscleGroupFromSmart(
   exerciseName: string
 ): MuscleGroup {
   const lower = exerciseName.toLowerCase();
+  if (muscle === 'Wrists' || /wrist/.test(lower)) {
+    return 'Wrists';
+  }
   if (muscle === 'Arms') {
     if (/(skullcrusher|tricep|pushdown|overhead\s*extension|dip)/.test(lower)) {
       return 'Triceps';
@@ -1054,6 +1099,7 @@ function resolveMuscleGroupFromSmart(
     'Biceps',
     'Triceps',
     'Forearms',
+    'Wrists',
     'Neck',
     'Calves',
     'Core',
@@ -1109,6 +1155,8 @@ export function saveSmartWorkoutBatch(input: {
   mode: 'routine' | 'completed' | 'start_live' | 'append_active';
   workoutName?: string;
   folder?: string;
+  performedAtIso?: string;
+  durationMinutes?: number;
   items: SmartWorkoutImportItem[];
 }): {
   mode: 'routine' | 'completed' | 'start_live' | 'append_active';
@@ -1155,13 +1203,20 @@ export function saveSmartWorkoutBatch(input: {
       matched = createdEx;
     }
 
-    const setCount = Math.max(1, Math.min(20, item.sets ?? 3));
-    const convertedWeight =
-      item.weightKg !== null && item.weightKg > 0
+    const setTargets = Array.isArray(item.setTargets)
+      ? item.setTargets.slice(0, 20)
+      : [];
+    const setCount =
+      setTargets.length > 0
+        ? setTargets.length
+        : Math.max(1, Math.min(20, item.sets ?? 3));
+    const toDisplayWeight = (kg?: number | null) =>
+      kg !== null && kg !== undefined && kg > 0
         ? prefs.weightUnit === 'lbs'
-          ? Math.round(item.weightKg * 2.20462 * 10) / 10
-          : item.weightKg
+          ? Math.round(kg * 2.20462 * 10) / 10
+          : kg
         : undefined;
+    const convertedWeight = toDisplayWeight(item.weightKg);
     const durationSec =
       item.durationMin !== null && item.durationMin > 0
         ? Math.round(item.durationMin * 60)
@@ -1178,14 +1233,23 @@ export function saveSmartWorkoutBatch(input: {
     }
     const mergedNote = noteParts.join(' · ') || undefined;
 
-    const sets: LoggedSet[] = Array.from({ length: setCount }).map(() => ({
-      id: createFitnessId('set'),
-      type: 'normal',
-      weight: convertedWeight,
-      reps: item.reps ?? undefined,
-      durationSec,
-      completed: input.mode === 'completed',
-    }));
+    const sets: LoggedSet[] = Array.from({ length: setCount }).map((_, sIdx) => {
+      const target = setTargets[sIdx];
+      return {
+        id: createFitnessId('set'),
+        type: 'normal',
+        weight:
+          target?.weightKg !== undefined
+            ? toDisplayWeight(target.weightKg)
+            : convertedWeight,
+        reps:
+          target?.reps !== undefined && target.reps !== null
+            ? target.reps
+            : item.reps ?? undefined,
+        durationSec,
+        completed: input.mode === 'completed',
+      };
+    });
 
     resolvedLogs.push({
       id: createFitnessId('wex'),
@@ -1199,13 +1263,22 @@ export function saveSmartWorkoutBatch(input: {
 
     const routineSets: RoutineSetTemplate[] = Array.from({
       length: setCount,
-    }).map(() => ({
-      id: createFitnessId('rs'),
-      type: 'normal',
-      targetWeight: convertedWeight,
-      targetReps: item.reps ?? undefined,
-      targetDurationSec: durationSec,
-    }));
+    }).map((_, sIdx) => {
+      const target = setTargets[sIdx];
+      return {
+        id: createFitnessId('rs'),
+        type: 'normal',
+        targetWeight:
+          target?.weightKg !== undefined
+            ? toDisplayWeight(target.weightKg)
+            : convertedWeight,
+        targetReps:
+          target?.reps !== undefined && target.reps !== null
+            ? target.reps
+            : item.reps ?? undefined,
+        targetDurationSec: durationSec,
+      };
+    });
 
     resolvedRoutineExercises.push({
       id: createFitnessId('re'),
@@ -1292,11 +1365,27 @@ export function saveSmartWorkoutBatch(input: {
   }
 
   // 'completed' mode
+  const completedAt = input.performedAtIso ?? now;
+  const completedMs = new Date(completedAt).getTime();
+  const totalDurMin = input.items.reduce(
+    (s, it) => s + (it.durationMin && it.durationMin > 0 ? it.durationMin : 0),
+    0
+  );
   const exercisesMap = new Map(nextExercisesList.map((e) => [e.id, e]));
   const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
     resolvedLogs,
     exercisesMap
   );
+  const resolvedDurationSec =
+    input.durationMinutes && input.durationMinutes > 0
+      ? Math.round(input.durationMinutes * 60)
+      : totalDurMin > 0
+        ? Math.round(totalDurMin * 60)
+        : Math.max(600, completedSetsCount * 120);
+  const resolvedStartedAt = new Date(
+    (Number.isFinite(completedMs) ? completedMs : Date.now()) -
+      resolvedDurationSec * 1000
+  ).toISOString();
   const woId = createFitnessId('wo');
   const prs = detectWorkoutPRs(
     woId,
@@ -1304,21 +1393,14 @@ export function saveSmartWorkoutBatch(input: {
     clientData.workouts,
     exercisesMap,
     prefs,
-    now
-  );
-  const totalDurMin = input.items.reduce(
-    (s, it) => s + (it.durationMin && it.durationMin > 0 ? it.durationMin : 0),
-    0
+    completedAt
   );
   const completedSession: WorkoutSession = {
     id: woId,
     name: sessionName,
-    startedAt: now,
-    completedAt: now,
-    durationSec:
-      totalDurMin > 0
-        ? Math.round(totalDurMin * 60)
-        : Math.max(600, completedSetsCount * 120),
+    startedAt: resolvedStartedAt,
+    completedAt,
+    durationSec: resolvedDurationSec,
     notes: 'Logged via Smart AI Quick Entry',
     exercises: resolvedLogs,
     totalVolume,
@@ -1328,7 +1410,9 @@ export function saveSmartWorkoutBatch(input: {
   void persistState({
     ...clientData,
     exercises: nextExercisesList,
-    workouts: [completedSession, ...clientData.workouts],
+    workouts: [completedSession, ...clientData.workouts].sort((a, b) =>
+      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+    ),
   });
   return {
     mode: 'completed',

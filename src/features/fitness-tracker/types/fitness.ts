@@ -10,6 +10,7 @@ export type MuscleGroup =
   | 'Biceps'
   | 'Triceps'
   | 'Forearms'
+  | 'Wrists'
   | 'Neck'
   | 'Calves'
   | 'Core'
@@ -272,6 +273,7 @@ export const MUSCLE_GROUPS: MuscleGroup[] = [
   'Biceps',
   'Triceps',
   'Forearms',
+  'Wrists',
   'Neck',
   'Calves',
   'Core',

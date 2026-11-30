@@ -48,6 +48,7 @@ import {
   getPreviousExerciseSets,
 } from '../utils/fitness';
 import { ExercisePickerModal } from './ExercisePickerModal';
+import { WorkoutDateTimePicker } from './WorkoutDateTimePicker';
 
 interface ActiveWorkoutModalProps {
   visible: boolean;
@@ -74,6 +75,11 @@ export function ActiveWorkoutModal({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [restRemaining, setRestRemaining] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [useCustomTime, setUseCustomTime] = useState(false);
+  const [customCompletedIso, setCustomCompletedIso] = useState(() =>
+    new Date().toISOString()
+  );
+  const [customDurationMin, setCustomDurationMin] = useState('45');
 
   useEffect(() => {
     if (!visible || !active) return;
@@ -205,8 +211,17 @@ export function ActiveWorkoutModal({
 
   const handleFinish = () => {
     const completeAction = (updateBaseRoutine: boolean) => {
-      const res = finishActiveWorkout({ updateBaseRoutine });
+      const durMinNum = Number(customDurationMin);
+      const res = finishActiveWorkout({
+        updateBaseRoutine,
+        completedAtIso: useCustomTime ? customCompletedIso : undefined,
+        durationSecOverride:
+          useCustomTime && Number.isFinite(durMinNum) && durMinNum > 0
+            ? Math.round(durMinNum * 60)
+            : undefined,
+      });
       if (!res) return;
+      setUseCustomTime(false);
       onFinishedResult?.(res);
       onClose();
     };
@@ -385,6 +400,86 @@ export function ActiveWorkoutModal({
                 },
               ]}
             />
+
+            {/* Session Timing Toggle (for logging morning sessions later cleanly) */}
+            <View style={{ gap: Space.sm }}>
+              <View style={styles.timingToggleRow}>
+                <Pressable
+                  onPress={() => setUseCustomTime(false)}
+                  style={[
+                    styles.timingPill,
+                    {
+                      backgroundColor: !useCustomTime
+                        ? theme.utility.brand.bg
+                        : theme.bgPrimary,
+                      borderColor: !useCustomTime
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Clock
+                    size={12}
+                    color={
+                      !useCustomTime
+                        ? theme.utility.brand.text
+                        : theme.textSecondary
+                    }
+                  />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: !useCustomTime
+                        ? theme.utility.brand.text
+                        : theme.textSecondary,
+                    }}
+                  >
+                    Live Timer (Now)
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (!useCustomTime) {
+                      setCustomCompletedIso(new Date().toISOString());
+                    }
+                    setUseCustomTime(true);
+                  }}
+                  style={[
+                    styles.timingPill,
+                    {
+                      backgroundColor: useCustomTime
+                        ? theme.utility.brand.bg
+                        : theme.bgPrimary,
+                      borderColor: useCustomTime
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: useCustomTime
+                        ? theme.utility.brand.text
+                        : theme.textSecondary,
+                    }}
+                  >
+                    Set Custom Time (e.g. Morning)
+                  </Text>
+                </Pressable>
+              </View>
+              {useCustomTime ? (
+                <WorkoutDateTimePicker
+                  label="When Workout Finished (for Recovery)"
+                  valueIso={customCompletedIso}
+                  onChangeIso={setCustomCompletedIso}
+                  durationMinutes={customDurationMin}
+                  onChangeDurationMinutes={setCustomDurationMin}
+                />
+              ) : null}
+            </View>
 
             {active.exercises.length === 0 ? (
               <Card style={styles.emptyCard} padding="lg">
@@ -811,6 +906,20 @@ const styles = StyleSheet.create({
     paddingVertical: Space.md,
     fontSize: 16,
     fontWeight: '700',
+  },
+  timingToggleRow: {
+    flexDirection: 'row',
+    gap: Space.xs,
+    flexWrap: 'wrap',
+  },
+  timingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: Radius.full,
+    paddingHorizontal: Space.md,
+    paddingVertical: 6,
   },
   emptyCard: {
     gap: 6,
