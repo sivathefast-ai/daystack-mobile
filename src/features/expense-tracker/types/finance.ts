@@ -232,6 +232,7 @@ export interface LoanItem {
   direction: LoanDirection;
   counterparty: string;
   principal: number;
+  accountId?: string;
   dueDate?: string;
   settled: boolean;
   repayments: LoanRepayment[];

@@ -1,6 +1,7 @@
-import { Calculator, Trash2, X } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import { Calendar, Calculator, Trash2, X } from 'lucide-react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,9 +13,10 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/ui/Button';
+import { CalendarDateModal } from '@/components/ui/CalendarDateModal';
 import { Input } from '@/components/ui/Input';
 import { confirmAction } from '@/lib/confirm';
-import { getTodayIsoDate } from '@/lib/format';
+import { formatLocalDate, getTodayIsoDate, offsetIsoDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Radius, Space } from '@/theme/tokens';
 import {
@@ -66,6 +68,7 @@ function TransactionSheetBody({
   onClose,
 }: Omit<TransactionSheetModalProps, 'visible'>) {
   const { theme } = useDaystackTheme();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const defAcc =
     data.accounts.find((a) => a.id === data.preferences.defaultAccountId)?.id ??
     data.accounts[0]?.id ??
@@ -79,7 +82,9 @@ function TransactionSheetBody({
   const [amountRaw, setAmountRaw] = useState(
     editingTransaction ? String(editingTransaction.amount) : ''
   );
+  const [mathKeyboard, setMathKeyboard] = useState(false);
   const [date, setDate] = useState(editingTransaction?.date ?? getTodayIsoDate());
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [accountId, setAccountId] = useState(
     editingTransaction?.accountId ?? defAcc
   );
@@ -94,6 +99,24 @@ function TransactionSheetBody({
   );
   const [notes, setNotes] = useState(editingTransaction?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const todayIso = getTodayIsoDate();
+  const yesterdayIso = offsetIsoDate(1);
 
   const categoriesForType = useMemo(() => {
     if (type === 'income') {
@@ -131,7 +154,7 @@ function TransactionSheetBody({
 
   const handleSave = () => {
     if (!amountEval.valid || amountEval.value <= 0) {
-      setError('Enter a valid amount (supports math like 45+12*2).');
+      setError('Enter a valid amount.');
       return;
     }
     if (!accountId) {
@@ -152,7 +175,7 @@ function TransactionSheetBody({
       type,
       title: cleanTitle,
       amount: amountEval.value,
-      date: /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : getTodayIsoDate(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayIso,
       accountId,
       toAccountId: type === 'transfer' ? toAccountId : undefined,
       categoryId: type === 'transfer' ? 'other' : activeCategoryId,
@@ -181,9 +204,15 @@ function TransactionSheetBody({
     );
   };
 
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 140);
+  };
+
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.backdrop}
     >
       <View
@@ -211,7 +240,14 @@ function TransactionSheetBody({
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.body}
+          ref={scrollRef}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          contentContainerStyle={[
+            styles.body,
+            Platform.OS === 'android' && keyboardHeight > 0
+              ? { paddingBottom: Math.min(280, keyboardHeight + 24) }
+              : undefined,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -251,19 +287,56 @@ function TransactionSheetBody({
             })}
           </View>
 
-          <Input
-            label={`Amount (${data.preferences.currency})`}
-            placeholder="0.00 or 120+45*2"
-            value={amountRaw}
-            onChangeText={setAmountRaw}
-            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
-            leadingIcon={<Calculator size={16} color={theme.textQuaternary} />}
-            hint={
-              amountEval.valid && amountEval.isExpression
-                ? `Evaluates to ${formatMoney(amountEval.value, data.preferences.currency)}`
-                : undefined
-            }
-          />
+          {/* Amount with default numeric keypad + optional math toggle */}
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                Amount ({data.preferences.currency})
+              </Text>
+              <Pressable
+                onPress={() => setMathKeyboard((v) => !v)}
+                style={[
+                  styles.modeChip,
+                  {
+                    backgroundColor: mathKeyboard ? theme.utility.brand.bg : theme.bgSecondary,
+                    borderColor: mathKeyboard ? theme.utility.brand.border : theme.borderSecondary,
+                  },
+                ]}
+              >
+                <Calculator
+                  size={12}
+                  color={mathKeyboard ? theme.utility.brand.text : theme.textTertiary}
+                />
+                <Text
+                  style={[
+                    styles.modeChipText,
+                    { color: mathKeyboard ? theme.utility.brand.text : theme.textSecondary },
+                  ]}
+                >
+                  {mathKeyboard ? '123 Pad' : 'Math (+ - * /)'}
+                </Text>
+              </Pressable>
+            </View>
+
+            <Input
+              placeholder={mathKeyboard ? 'e.g. 120+45*2' : '0.00'}
+              value={amountRaw}
+              onChangeText={setAmountRaw}
+              keyboardType={
+                mathKeyboard
+                  ? Platform.OS === 'ios'
+                    ? 'numbers-and-punctuation'
+                    : 'default'
+                  : 'decimal-pad'
+              }
+              leadingIcon={<Calculator size={16} color={theme.textQuaternary} />}
+              hint={
+                amountEval.valid && amountEval.isExpression
+                  ? `Evaluates to ${formatMoney(amountEval.value, data.preferences.currency)}`
+                  : undefined
+              }
+            />
+          </View>
 
           <Input
             label="Title / Merchant"
@@ -488,18 +561,79 @@ function TransactionSheetBody({
             </ScrollView>
           </View>
 
-          <Input
-            label="Date (YYYY-MM-DD)"
-            placeholder="2026-11-28"
-            value={date}
-            onChangeText={setDate}
-          />
+          {/* Date Picker Field + Quick Pills + Calendar Popup */}
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+              Date
+            </Text>
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss();
+                setCalendarOpen(true);
+              }}
+              style={[
+                styles.datePickerBtn,
+                {
+                  backgroundColor: theme.bgPrimary,
+                  borderColor: theme.borderPrimary,
+                },
+              ]}
+            >
+              <View style={styles.dateLeft}>
+                <Calendar size={16} color={theme.fgBrandPrimary} />
+                <Text style={[styles.dateText, { color: theme.textPrimary }]}>
+                  {formatLocalDate(date)} ({date})
+                </Text>
+              </View>
+              <Text style={[styles.dateChange, { color: theme.textBrandSecondary }]}>
+                Pick Date
+              </Text>
+            </Pressable>
+
+            <View style={styles.quickDateRow}>
+              {[
+                { label: 'Today', iso: todayIso },
+                { label: 'Yesterday', iso: yesterdayIso },
+              ].map((opt) => {
+                const active = date === opt.iso;
+                return (
+                  <Pressable
+                    key={opt.label}
+                    onPress={() => setDate(opt.iso)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active
+                          ? theme.utility.brand.bg
+                          : theme.bgSecondary,
+                        borderColor: active
+                          ? theme.utility.brand.border
+                          : theme.borderSecondary,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        {
+                          color: active ? theme.utility.brand.text : theme.textSecondary,
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
           <Input
             label="Notes (optional)"
             placeholder="Add details..."
             value={notes}
             onChangeText={setNotes}
+            onFocus={scrollToBottom}
           />
 
           {error ? (
@@ -526,6 +660,13 @@ function TransactionSheetBody({
           />
         </View>
       </View>
+
+      <CalendarDateModal
+        visible={calendarOpen}
+        selectedDate={date}
+        onSelect={setDate}
+        onClose={() => setCalendarOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -587,9 +728,28 @@ const styles = StyleSheet.create({
   fieldGroup: {
     gap: Space.sm,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Space.sm,
+  },
   fieldLabel: {
     fontSize: 13,
     fontWeight: '500',
+  },
+  modeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  modeChipText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   chipRow: {
     gap: Space.md,
@@ -612,6 +772,32 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  datePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    minHeight: 44,
+    paddingHorizontal: Space.lg,
+  },
+  dateLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.md,
+  },
+  dateText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  dateChange: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    gap: Space.sm,
   },
   errorText: {
     fontSize: 13,

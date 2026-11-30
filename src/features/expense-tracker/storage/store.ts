@@ -449,6 +449,14 @@ export function addAsset(input: AssetInput): Asset {
   return asset;
 }
 
+export function updateAsset(id: string, input: AssetInput): void {
+  const now = new Date().toISOString();
+  updateActiveProfileData((d) => ({
+    ...d,
+    assets: d.assets.map((a) => (a.id === id ? { ...a, ...input, updatedAt: now } : a)),
+  }));
+}
+
 export function deleteAsset(id: string): void {
   updateActiveProfileData((d) => ({
     ...d,
@@ -700,25 +708,90 @@ export function addLoanItem(input: {
   direction: LoanDirection;
   counterparty: string;
   principal: number;
+  accountId?: string;
+  recordAccountTransaction?: boolean;
   dueDate?: string;
 }): void {
+  const now = new Date().toISOString();
+  const today = getTodayIsoDate();
+  const amount = Math.round(input.principal * 100) / 100;
   const loan: LoanItem = {
     id: createId('loan'),
     title: input.title.trim(),
     direction: input.direction,
     counterparty: input.counterparty.trim(),
-    principal: Math.round(input.principal * 100) / 100,
+    principal: amount,
+    accountId: input.accountId || undefined,
     dueDate: input.dueDate,
     settled: false,
     repayments: [],
   };
-  updateActiveProfileData((d) => ({ ...d, loans: [...d.loans, loan] }));
+  updateActiveProfileData((d) => {
+    const shouldLogTx = Boolean(input.recordAccountTransaction && input.accountId);
+    const tx: Transaction | null = shouldLogTx
+      ? {
+          id: createId('tx'),
+          type: input.direction === 'lent' ? 'expense' : 'income',
+          title:
+            input.direction === 'lent'
+              ? `Lent to ${loan.counterparty} (${loan.title})`
+              : `Borrowed from ${loan.counterparty} (${loan.title})`,
+          amount,
+          date: today,
+          accountId: input.accountId!,
+          categoryId: input.direction === 'lent' ? 'other' : 'other-income',
+          labelIds: [],
+          loanId: loan.id,
+          notes:
+            input.direction === 'lent'
+              ? 'Loan given'
+              : 'Loan received',
+          createdAt: now,
+          updatedAt: now,
+        }
+      : null;
+
+    return {
+      ...d,
+      loans: [loan, ...d.loans],
+      transactions: tx ? [tx, ...d.transactions] : d.transactions,
+    };
+  });
 }
 
 export function toggleLoanSettled(id: string): void {
   updateActiveProfileData((d) => ({
     ...d,
     loans: d.loans.map((l) => (l.id === id ? { ...l, settled: !l.settled } : l)),
+  }));
+}
+
+export function updateLoanItem(
+  id: string,
+  input: {
+    title: string;
+    direction: LoanDirection;
+    counterparty: string;
+    principal: number;
+    accountId?: string;
+    dueDate?: string;
+  }
+): void {
+  updateActiveProfileData((d) => ({
+    ...d,
+    loans: d.loans.map((l) =>
+      l.id === id
+        ? {
+            ...l,
+            title: input.title.trim(),
+            direction: input.direction,
+            counterparty: input.counterparty.trim(),
+            principal: Math.round(input.principal * 100) / 100,
+            accountId: input.accountId || undefined,
+            dueDate: input.dueDate,
+          }
+        : l
+    ),
   }));
 }
 
