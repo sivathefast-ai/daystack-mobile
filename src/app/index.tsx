@@ -26,6 +26,7 @@ import {
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
 import { useNotesState } from '@/features/notes-knowledge-base/storage/store';
+import { useTodoHobbyState } from '@/features/todo-hobby-tracker/storage/store';
 import {
   computeDashboardMetrics,
   formatMoney,
@@ -43,13 +44,6 @@ const UPCOMING_MODULES = [
     icon: Dumbbell,
     color: 'success' as const,
   },
-  {
-    id: 'todo',
-    name: 'To-Do, Habits & Focus',
-    desc: 'My Day planner, hobbies & Pomodoro focus timer.',
-    icon: CheckSquare,
-    color: 'blue' as const,
-  },
 ];
 
 export default function HubHomeScreen() {
@@ -57,12 +51,18 @@ export default function HubHomeScreen() {
   const { theme } = useDaystackTheme();
   const { activeProfile, data, isHydrated } = useFinanceState();
   const { data: notesData, isHydrated: notesHydrated } = useNotesState();
+  const { data: todoData, isHydrated: todoHydrated } = useTodoHobbyState();
   const monthKey = getCurrentMonthKey();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const activeNotesCount = useMemo(
     () => notesData.notes.filter((n) => !n.trashed).length,
     [notesData.notes]
+  );
+
+  const openTasksCount = useMemo(
+    () => todoData.tasks.filter((t) => t.status !== 'done').length,
+    [todoData.tasks]
   );
 
   const metrics = useMemo(
@@ -99,14 +99,14 @@ export default function HubHomeScreen() {
         {/* Welcome Hero Card */}
         <Card style={styles.heroCard} padding="lg">
           <View style={styles.heroTop}>
-            <Badge label="2 Active Utilities" color="brand" size="sm" dot />
+            <Badge label="3 Active Utilities" color="brand" size="sm" dot />
             <Badge label={`${activeProfile.name} Profile`} color={activeProfile.color} size="sm" />
           </View>
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
             Welcome to Daystack
           </Text>
           <Text style={[styles.heroSubtitle, { color: theme.textTertiary }]}>
-            Offline-first mobile workspace built with the Daystack design system. Expense Tracker & Notes are live — more modules coming next.
+            Offline-first mobile workspace built with the Daystack design system. Expense Tracker, Notes & To-Do/Hobbies are live.
           </Text>
           <View style={styles.heroActions}>
             <Button
@@ -231,6 +231,44 @@ export default function HubHomeScreen() {
                 </View>
               </View>
               <ArrowRight size={18} color={theme.utility.purple.text} />
+            </Card>
+          </Pressable>
+
+          {/* Active: To-Do, Habits & Focus */}
+          <Pressable onPress={() => router.push('/todo')}>
+            <Card
+              style={[
+                styles.moduleCard,
+                { borderColor: theme.utility.blue.border },
+              ]}
+            >
+              <View style={styles.moduleLeft}>
+                <View
+                  style={[
+                    styles.moduleIcon,
+                    {
+                      backgroundColor: theme.utility.blue.bg,
+                      borderColor: theme.utility.blue.border,
+                    },
+                  ]}
+                >
+                  <CheckSquare size={20} color={theme.utility.blue.text} />
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={styles.titleBadgeRow}>
+                    <Text style={[styles.moduleName, { color: theme.textPrimary }]}>
+                      To-Do, Habits & Focus
+                    </Text>
+                    <Badge label="Active" color="success" size="sm" dot />
+                  </View>
+                  <Text style={[styles.moduleDesc, { color: theme.textTertiary }]}>
+                    {todoHydrated
+                      ? `${openTasksCount} open task(s) · ${todoData.hobbies.length} hobbies · Pomodoro focus timer.`
+                      : 'My Day planner, hobbies & Pomodoro focus timer.'}
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={18} color={theme.utility.blue.text} />
             </Card>
           </Pressable>
 

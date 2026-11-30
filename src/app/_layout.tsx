@@ -1,7 +1,13 @@
 import { Tabs } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { FileText, LayoutGrid, Settings, Wallet } from 'lucide-react-native';
+import {
+  CheckSquare,
+  FileText,
+  LayoutGrid,
+  Settings,
+  Wallet,
+} from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -62,6 +68,15 @@ function RootNavigator() {
             title: 'Notes',
             tabBarIcon: ({ color, size }) => (
               <FileText size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="todo"
+          options={{
+            title: 'To-Do',
+            tabBarIcon: ({ color, size }) => (
+              <CheckSquare size={size} color={color} />
             ),
           }}
         />

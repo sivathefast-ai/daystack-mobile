@@ -40,8 +40,14 @@ import {
   updateNotesPreferences,
   useNotesState,
 } from '@/features/notes-knowledge-base/storage/store';
+import {
+  resetTodoHobbyData,
+  syncTodoNowWithCloud,
+  updateTodoHobbyPreferences,
+  useTodoHobbyState,
+} from '@/features/todo-hobby-tracker/storage/store';
 import { confirmAction } from '@/lib/confirm';
-import { SUPPORTED_CURRENCIES } from '@/lib/format';
+import { getTodayIsoDate, SUPPORTED_CURRENCIES } from '@/lib/format';
 import {
   signInMobile,
   signOutMobile,
@@ -56,6 +62,7 @@ export default function SettingsScreen() {
   const { theme, themeMode, setThemeMode } = useDaystackTheme();
   const { state, activeProfile, data } = useFinanceState();
   const { data: notesData } = useNotesState();
+  const { data: todoData } = useTodoHobbyState();
   const auth = useMobileAuth();
   const sync = useFinanceSyncStatus();
 
@@ -378,7 +385,10 @@ export default function SettingsScreen() {
                     void Promise.all([
                       syncNowWithCloud(),
                       syncNotesNowWithCloud(),
-                    ]).then(() => setStatusMsg('Synced finance and notes with cloud.'));
+                      syncTodoNowWithCloud(),
+                    ]).then(() =>
+                      setStatusMsg('Synced finance, notes & to-do with cloud.')
+                    );
                   }}
                   iconLeading={<RefreshCw size={14} color={theme.utility.brand.text} />}
                   style={{ flex: 1 }}
@@ -549,6 +559,98 @@ export default function SettingsScreen() {
                 () => {
                   resetNotesWorkspace('starter');
                   setStatusMsg('Starter notes restored.');
+                }
+              )
+            }
+          />
+        </Card>
+
+        {/* To-Do & Habits Preferences */}
+        <Card style={styles.card}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+            To-Do, Habits & Focus
+          </Text>
+
+          <Text style={[styles.itemTitle, { color: theme.textSecondary }]}>
+            Pomodoro Focus Length
+          </Text>
+          <View style={styles.pillRow}>
+            {([15, 25, 45] as const).map((mins) => {
+              const active = todoData.preferences.pomodoroFocusMin === mins;
+              return (
+                <Pressable
+                  key={mins}
+                  onPress={() => {
+                    updateTodoHobbyPreferences({ pomodoroFocusMin: mins });
+                    setStatusMsg(`Pomodoro focus set to ${mins} minutes.`);
+                  }}
+                  style={[
+                    styles.pill,
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      backgroundColor: active
+                        ? theme.utility.brand.bg
+                        : theme.bgSecondary,
+                      borderColor: active
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        color: active
+                          ? theme.utility.brand.text
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {mins}m
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.switchRow}>
+            <Pressable
+              onPress={() => {
+                const next = !todoData.preferences.showCompletedTasks;
+                updateTodoHobbyPreferences({ showCompletedTasks: next });
+              }}
+              style={{ flex: 1 }}
+            >
+              <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                Show Completed in Projects
+              </Text>
+              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                Display completed tasks inside project filters
+              </Text>
+            </Pressable>
+            <Switch
+              value={todoData.preferences.showCompletedTasks}
+              trackColor={{ false: theme.borderPrimary, true: Palette.brand[600] }}
+              thumbColor={Palette.white}
+              onValueChange={(nextVal) => {
+                updateTodoHobbyPreferences({ showCompletedTasks: nextVal });
+              }}
+            />
+          </View>
+
+          <Button
+            label="Load Starter Tasks & Hobbies"
+            hierarchy="secondary-gray"
+            onPress={() =>
+              confirmAction(
+                'Load Starter Tasks & Hobbies',
+                'Replace current tasks and hobbies with starter presets?',
+                'Restore',
+                () => {
+                  resetTodoHobbyData('starter', getTodayIsoDate());
+                  setStatusMsg('Starter tasks & hobbies restored.');
                 }
               )
             }
