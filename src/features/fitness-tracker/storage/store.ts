@@ -74,6 +74,31 @@ function createDefaultFitnessStoreData(): FitnessStoreData {
   };
 }
 
+const LEGACY_SPLIT_ROUTINES: Record<number, string | null> = {
+  1: 'routine-ppl-push',
+  2: 'routine-ppl-pull',
+  3: null,
+  4: 'routine-ppl-legs',
+  5: 'routine-ppl-push',
+  6: 'routine-ppl-pull',
+  0: null,
+};
+
+function isLegacyDefaultWeeklySplit(
+  split: FitnessStoreData['weeklySplit']
+): boolean {
+  if (split.length !== 7) return false;
+  const seenDays = new Set<number>();
+  return split.every((entry) => {
+    if (seenDays.has(entry.day)) return false;
+    seenDays.add(entry.day);
+    return (
+      Object.prototype.hasOwnProperty.call(LEGACY_SPLIT_ROUTINES, entry.day) &&
+      entry.routineId === LEGACY_SPLIT_ROUTINES[entry.day]
+    );
+  });
+}
+
 function mergeWithDefaults(raw: unknown): FitnessStoreData {
   const defaults = createDefaultFitnessStoreData();
   if (!raw || typeof raw !== 'object') return defaults;
@@ -89,17 +114,51 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
     }
   }
 
+  let routines =
+    Array.isArray(candidate.routines) && candidate.routines.length > 0
+      ? (candidate.routines as WorkoutRoutine[])
+      : defaults.routines;
+  if (
+    Array.isArray(candidate.routines) &&
+    candidate.routines.length > 0 &&
+    routines.some((r) => r.id === 'routine-ppl-push')
+  ) {
+    const routineIds = new Set(routines.map((r) => r.id));
+    const missingSeedRoutines = defaults.routines.filter(
+      (r) =>
+        (r.id === 'routine-ul-upper' || r.id === 'routine-ul-lower') &&
+        !routineIds.has(r.id)
+    );
+    if (missingSeedRoutines.length > 0) {
+      routines = [...routines, ...missingSeedRoutines];
+    }
+  }
+
+  const hasValidStoredSplit =
+    Array.isArray(candidate.weeklySplit) && candidate.weeklySplit.length === 7;
+  const migratedFromLegacySplit =
+    hasValidStoredSplit &&
+    isLegacyDefaultWeeklySplit(
+      candidate.weeklySplit as FitnessStoreData['weeklySplit']
+    );
+  const weeklySplit =
+    hasValidStoredSplit && !migratedFromLegacySplit
+      ? (candidate.weeklySplit as FitnessStoreData['weeklySplit'])
+      : defaults.weeklySplit;
+
+  const preferences = {
+    ...DEFAULT_FITNESS_PREFERENCES,
+    ...(candidate.preferences ?? {}),
+  };
+  if (migratedFromLegacySplit && preferences.weeklyWorkoutGoal === 4) {
+    preferences.weeklyWorkoutGoal = DEFAULT_FITNESS_PREFERENCES.weeklyWorkoutGoal;
+  }
+
   return {
     version: 1,
     exercises: Array.from(storedMap.values()),
-    routines:
-      Array.isArray(candidate.routines) && candidate.routines.length > 0
-        ? (candidate.routines as WorkoutRoutine[])
-        : defaults.routines,
-    weeklySplit:
-      Array.isArray(candidate.weeklySplit) && candidate.weeklySplit.length === 7
-        ? candidate.weeklySplit
-        : defaults.weeklySplit,
+    routines,
+    weeklySplit,
     workouts: Array.isArray(candidate.workouts)
       ? (candidate.workouts as WorkoutSession[])
       : [],
@@ -122,10 +181,7 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
     readinessLogs: Array.isArray(candidate.readinessLogs)
       ? (candidate.readinessLogs as DailyReadinessEntry[])
       : [],
-    preferences: {
-      ...DEFAULT_FITNESS_PREFERENCES,
-      ...(candidate.preferences ?? {}),
-    },
+    preferences,
   };
 }
 

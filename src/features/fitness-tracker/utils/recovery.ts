@@ -39,6 +39,38 @@ export interface MuscleRecoveryState {
   contributions: MuscleExerciseContribution[];
 }
 
+export interface TimelineEventMuscleSummary {
+  muscle: MuscleGroup;
+  role: 'primary' | 'secondary';
+  workingSets: number;
+  volume: number;
+  recoveryWindowHours: number;
+  recoveryPct: number;
+  status: RecoveryStatus;
+  elapsedMs: number;
+  remainingMs: number;
+  readyAt: string;
+}
+
+export interface RecoveryTimelineEvent {
+  workout: WorkoutSession;
+  startedAtMs: number;
+  completedAtMs: number;
+  maxReadyAtMs: number;
+  maxWindowHours: number;
+  overallRecoveryPct: number;
+  overallStatus: RecoveryStatus;
+  muscles: TimelineEventMuscleSummary[];
+  exerciseBreakdown: {
+    exerciseId: string;
+    exerciseName: string;
+    primaryMuscle: MuscleGroup;
+    secondaryMuscles: MuscleGroup[];
+    setsCount: number;
+    volume: number;
+  }[];
+}
+
 export const ANATOMICAL_MUSCLES: MuscleGroup[] = [
   'Chest',
   'Back',
@@ -290,4 +322,174 @@ export function computeAllMuscleRecoveryStates(
   }
 
   return result;
+}
+
+export function buildRecoveryTimelineEvents(
+  workouts: WorkoutSession[],
+  exercisesMap: Map<string, Exercise>,
+  nowMs: number
+): RecoveryTimelineEvent[] {
+  return workouts
+    .slice()
+    .sort((a, b) =>
+      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+    )
+    .map((wo) => {
+      const completedIso = wo.completedAt ?? wo.startedAt;
+      const completedAtMs = new Date(completedIso).getTime();
+      const startedAtMs = new Date(wo.startedAt).getTime();
+      const elapsedMs = Math.max(0, nowMs - completedAtMs);
+
+      const muscleMap = new Map<
+        MuscleGroup,
+        {
+          role: 'primary' | 'secondary';
+          workingSets: number;
+          failureSets: number;
+          volume: number;
+          rpeSum: number;
+          rpeCount: number;
+        }
+      >();
+
+      const exerciseBreakdown: RecoveryTimelineEvent['exerciseBreakdown'] = [];
+
+      for (const exLog of wo.exercises) {
+        const ex = exercisesMap.get(exLog.exerciseId);
+        if (!ex) continue;
+
+        const completedSets = exLog.sets.filter((s) => s.completed);
+        if (completedSets.length === 0) continue;
+
+        const workingSets = completedSets.filter(
+          (s) => s.type !== 'warmup'
+        ).length;
+        const stressSets =
+          workingSets > 0 ? workingSets : completedSets.length;
+        let exVol = 0;
+        let failures = 0;
+        let rSum = 0;
+        let rCnt = 0;
+
+        for (const s of completedSets) {
+          exVol += computeSetVolume(s, ex.trackingType);
+          if (s.type === 'failure') failures += 1;
+          if (typeof s.rpe === 'number') {
+            rSum += s.rpe;
+            rCnt += 1;
+          }
+        }
+
+        exerciseBreakdown.push({
+          exerciseId: ex.id,
+          exerciseName: ex.name,
+          primaryMuscle: ex.primaryMuscle,
+          secondaryMuscles: ex.secondaryMuscles,
+          setsCount: completedSets.length,
+          volume: Math.round(exVol),
+        });
+
+        const addStress = (m: MuscleGroup, role: 'primary' | 'secondary') => {
+          if (!ANATOMICAL_MUSCLES.includes(m)) return;
+          const prev = muscleMap.get(m);
+          if (!prev) {
+            muscleMap.set(m, {
+              role,
+              workingSets: stressSets,
+              failureSets: failures,
+              volume: exVol,
+              rpeSum: rSum,
+              rpeCount: rCnt,
+            });
+          } else {
+            muscleMap.set(m, {
+              role:
+                prev.role === 'primary' || role === 'primary'
+                  ? 'primary'
+                  : 'secondary',
+              workingSets: prev.workingSets + stressSets,
+              failureSets: prev.failureSets + failures,
+              volume: prev.volume + exVol,
+              rpeSum: prev.rpeSum + rSum,
+              rpeCount: prev.rpeCount + rCnt,
+            });
+          }
+        };
+
+        if (ex.primaryMuscle === 'Full Body') {
+          (
+            ['Quads', 'Back', 'Shoulders', 'Chest', 'Core'] as MuscleGroup[]
+          ).forEach((m) => addStress(m, 'primary'));
+        } else {
+          addStress(ex.primaryMuscle, 'primary');
+        }
+        ex.secondaryMuscles.forEach((sec) => addStress(sec, 'secondary'));
+      }
+
+      const muscles: TimelineEventMuscleSummary[] = [];
+      let maxReadyAtMs = completedAtMs;
+      let maxWindowHours = 24;
+
+      for (const [muscle, stats] of muscleMap.entries()) {
+        const avgRpe =
+          stats.rpeCount > 0 ? stats.rpeSum / stats.rpeCount : 7.5;
+        const windowHours = getRecoveryWindowHours(
+          muscle,
+          stats.role === 'primary' ? stats.workingSets : 0,
+          stats.role === 'secondary' ? stats.workingSets : 0,
+          stats.failureSets,
+          avgRpe
+        );
+        const windowMs = windowHours * 3600 * 1000;
+        const readyMs = completedAtMs + windowMs;
+        const pct = Math.max(
+          0,
+          Math.min(100, Math.round((elapsedMs / windowMs) * 100))
+        );
+        const remainingMs = Math.max(0, readyMs - nowMs);
+
+        if (readyMs > maxReadyAtMs) {
+          maxReadyAtMs = readyMs;
+          maxWindowHours = windowHours;
+        }
+
+        muscles.push({
+          muscle,
+          role: stats.role,
+          workingSets: stats.workingSets,
+          volume: Math.round(stats.volume),
+          recoveryWindowHours: windowHours,
+          recoveryPct: pct,
+          status: classifyRecoveryStatus(pct, true),
+          elapsedMs,
+          remainingMs,
+          readyAt: new Date(readyMs).toISOString(),
+        });
+      }
+
+      muscles.sort((a, b) => a.recoveryPct - b.recoveryPct);
+
+      const overallRecoveryPct =
+        muscles.length > 0
+          ? Math.round(
+              muscles.reduce((sum, m) => sum + m.recoveryPct, 0) /
+                muscles.length
+            )
+          : 100;
+
+      return {
+        workout: wo,
+        startedAtMs,
+        completedAtMs,
+        maxReadyAtMs,
+        maxWindowHours,
+        overallRecoveryPct,
+        overallStatus: classifyRecoveryStatus(
+          overallRecoveryPct,
+          muscles.length > 0
+        ),
+        muscles,
+        exerciseBreakdown,
+      };
+    });
 }

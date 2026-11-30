@@ -322,7 +322,7 @@ export const DEFAULT_FITNESS_PREFERENCES: FitnessPreferences = {
   autoStartRestTimer: true,
   soundAlerts: true,
   showRpeColumn: false,
-  weeklyWorkoutGoal: 4,
+  weeklyWorkoutGoal: 5,
   weekStartsOn: 1,
   barbellWeightKg: 20,
   barbellWeightLbs: 45,

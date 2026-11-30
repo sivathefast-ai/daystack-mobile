@@ -320,15 +320,179 @@ export const SEED_ROUTINES: WorkoutRoutine[] = [
       },
     ],
   },
+  {
+    id: 'routine-ul-upper',
+    name: 'Upper Body (Chest, Back, Shoulders & Arms)',
+    folder: 'Upper / Lower',
+    notes: 'Balanced upper body hypertrophy mixing chest, back, shoulders, and arms.',
+    color: 'indigo',
+    createdAt: SEED_CREATED_AT,
+    updatedAt: SEED_CREATED_AT,
+    exercises: [
+      {
+        id: 're-up-1',
+        exerciseId: 'ex-incline-bench-db',
+        order: 0,
+        restSeconds: 120,
+        sets: [
+          { id: 'rs-u1-1', type: 'normal', targetWeight: 28, targetReps: 10 },
+          { id: 'rs-u1-2', type: 'normal', targetWeight: 28, targetReps: 10 },
+          { id: 'rs-u1-3', type: 'normal', targetWeight: 28, targetReps: 10 },
+        ],
+      },
+      {
+        id: 're-up-2',
+        exerciseId: 'ex-seated-cable-row',
+        order: 1,
+        restSeconds: 90,
+        sets: [
+          { id: 'rs-u2-1', type: 'normal', targetWeight: 60, targetReps: 10 },
+          { id: 'rs-u2-2', type: 'normal', targetWeight: 60, targetReps: 10 },
+          { id: 'rs-u2-3', type: 'normal', targetWeight: 60, targetReps: 10 },
+        ],
+      },
+      {
+        id: 're-up-3',
+        exerciseId: 'ex-seated-ohp-db',
+        order: 2,
+        restSeconds: 90,
+        sets: [
+          { id: 'rs-u3-1', type: 'normal', targetWeight: 22, targetReps: 10 },
+          { id: 'rs-u3-2', type: 'normal', targetWeight: 22, targetReps: 10 },
+          { id: 'rs-u3-3', type: 'normal', targetWeight: 22, targetReps: 10 },
+        ],
+      },
+      {
+        id: 're-up-4',
+        exerciseId: 'ex-lat-pulldown',
+        order: 3,
+        restSeconds: 90,
+        sets: [
+          { id: 'rs-u4-1', type: 'normal', targetWeight: 55, targetReps: 12 },
+          { id: 'rs-u4-2', type: 'normal', targetWeight: 55, targetReps: 12 },
+          { id: 'rs-u4-3', type: 'normal', targetWeight: 55, targetReps: 12 },
+        ],
+      },
+      {
+        id: 're-up-5',
+        exerciseId: 'ex-lateral-raise-db',
+        order: 4,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-u5-1', type: 'normal', targetWeight: 10, targetReps: 15 },
+          { id: 'rs-u5-2', type: 'normal', targetWeight: 10, targetReps: 15 },
+          { id: 'rs-u5-3', type: 'normal', targetWeight: 10, targetReps: 15 },
+        ],
+      },
+      {
+        id: 're-up-6',
+        exerciseId: 'ex-hammer-curl',
+        order: 5,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-u6-1', type: 'normal', targetWeight: 14, targetReps: 12 },
+          { id: 'rs-u6-2', type: 'normal', targetWeight: 14, targetReps: 12 },
+        ],
+      },
+      {
+        id: 're-up-7',
+        exerciseId: 'ex-tricep-pushdown',
+        order: 6,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-u7-1', type: 'normal', targetWeight: 25, targetReps: 12 },
+          { id: 'rs-u7-2', type: 'normal', targetWeight: 25, targetReps: 12 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'routine-ul-lower',
+    name: 'Lower Body (Quads, Hamstrings, Glutes & Calves)',
+    folder: 'Upper / Lower',
+    notes: 'Complete lower body strength and hypertrophy across quads, posterior chain, and calves.',
+    color: 'warning',
+    createdAt: SEED_CREATED_AT,
+    updatedAt: SEED_CREATED_AT,
+    exercises: [
+      {
+        id: 're-low-1',
+        exerciseId: 'ex-back-squat',
+        order: 0,
+        restSeconds: 180,
+        sets: [
+          { id: 'rs-lw1-1', type: 'warmup', targetWeight: 60, targetReps: 8 },
+          { id: 'rs-lw1-2', type: 'normal', targetWeight: 100, targetReps: 6 },
+          { id: 'rs-lw1-3', type: 'normal', targetWeight: 100, targetReps: 6 },
+          { id: 'rs-lw1-4', type: 'normal', targetWeight: 100, targetReps: 6 },
+        ],
+      },
+      {
+        id: 're-low-2',
+        exerciseId: 'ex-rdl-bb',
+        order: 1,
+        restSeconds: 120,
+        sets: [
+          { id: 'rs-lw2-1', type: 'normal', targetWeight: 85, targetReps: 8 },
+          { id: 'rs-lw2-2', type: 'normal', targetWeight: 85, targetReps: 8 },
+          { id: 'rs-lw2-3', type: 'normal', targetWeight: 85, targetReps: 8 },
+        ],
+      },
+      {
+        id: 're-low-3',
+        exerciseId: 'ex-hip-thrust',
+        order: 2,
+        restSeconds: 90,
+        sets: [
+          { id: 'rs-lw3-1', type: 'normal', targetWeight: 90, targetReps: 10 },
+          { id: 'rs-lw3-2', type: 'normal', targetWeight: 90, targetReps: 10 },
+          { id: 'rs-lw3-3', type: 'normal', targetWeight: 90, targetReps: 10 },
+        ],
+      },
+      {
+        id: 're-low-4',
+        exerciseId: 'ex-leg-extension',
+        order: 3,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-lw4-1', type: 'normal', targetWeight: 50, targetReps: 12 },
+          { id: 'rs-lw4-2', type: 'normal', targetWeight: 50, targetReps: 12 },
+          { id: 'rs-lw4-3', type: 'normal', targetWeight: 50, targetReps: 12 },
+        ],
+      },
+      {
+        id: 're-low-5',
+        exerciseId: 'ex-lying-leg-curl',
+        order: 4,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-lw5-1', type: 'normal', targetWeight: 40, targetReps: 12 },
+          { id: 'rs-lw5-2', type: 'normal', targetWeight: 40, targetReps: 12 },
+          { id: 'rs-lw5-3', type: 'normal', targetWeight: 40, targetReps: 12 },
+        ],
+      },
+      {
+        id: 're-low-6',
+        exerciseId: 'ex-standing-calf-raise',
+        order: 5,
+        restSeconds: 60,
+        sets: [
+          { id: 'rs-lw6-1', type: 'normal', targetWeight: 70, targetReps: 15 },
+          { id: 'rs-lw6-2', type: 'normal', targetWeight: 70, targetReps: 15 },
+          { id: 'rs-lw6-3', type: 'normal', targetWeight: 70, targetReps: 15 },
+        ],
+      },
+    ],
+  },
 ];
 
 export const DEFAULT_WEEKLY_SPLIT: WeeklySplitEntry[] = [
   { day: 1, routineId: 'routine-ppl-push' },
   { day: 2, routineId: 'routine-ppl-pull' },
-  { day: 3, routineId: null, label: 'Active Recovery' },
-  { day: 4, routineId: 'routine-ppl-legs' },
-  { day: 5, routineId: 'routine-ppl-push' },
-  { day: 6, routineId: 'routine-ppl-pull' },
+  { day: 3, routineId: 'routine-ppl-legs' },
+  { day: 4, routineId: null, label: 'Rest Day' },
+  { day: 5, routineId: 'routine-ul-upper' },
+  { day: 6, routineId: 'routine-ul-lower' },
   { day: 0, routineId: null, label: 'Rest Day' },
 ];
 

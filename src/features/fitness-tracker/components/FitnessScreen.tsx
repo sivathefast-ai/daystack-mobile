@@ -90,6 +90,7 @@ export function FitnessScreen() {
     prs: WorkoutPRRecord[];
   } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [scrollLocked, setScrollLocked] = useState(false);
 
   return (
     <SafeAreaView
@@ -122,7 +123,10 @@ export function FitnessScreen() {
             return (
               <Pressable
                 key={t.id}
-                onPress={() => setTab(t.id)}
+                onPress={() => {
+                  setTab(t.id);
+                  if (t.id !== 'recovery') setScrollLocked(false);
+                }}
                 style={[
                   styles.sectionTab,
                   {
@@ -183,6 +187,7 @@ export function FitnessScreen() {
       ) : null}
 
       <ScrollView
+        scrollEnabled={!scrollLocked}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -227,7 +232,10 @@ export function FitnessScreen() {
             onWorkoutStarted={() => setActiveModalOpen(true)}
           />
         ) : tab === 'recovery' ? (
-          <MuscleRecoverySection data={data} />
+          <MuscleRecoverySection
+            data={data}
+            onScanLockChange={(locked) => setScrollLocked(locked)}
+          />
         ) : tab === 'analytics' ? (
           <AnalyticsPRsSection data={data} />
         ) : tab === 'exercises' ? (
