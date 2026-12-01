@@ -120,9 +120,12 @@ function mergeWithDefaults(raw: unknown): FitnessStoreData {
     if (!existing) {
       storedMap.set(seed.id, seed);
     } else if (
-      seed.id === 'ex-wrist-curl' &&
-      !existing.isCustom &&
-      existing.primaryMuscle === 'Forearms'
+      (seed.id === 'ex-wrist-curl' &&
+        !existing.isCustom &&
+        existing.primaryMuscle === 'Forearms') ||
+      ((seed.id === 'ex-back-squat' || seed.id === 'ex-front-squat') &&
+        !existing.isCustom &&
+        existing.secondaryMuscles.includes('Core'))
     ) {
       storedMap.set(seed.id, seed);
     }

@@ -291,18 +291,25 @@ export function FitnessScreen() {
         }}
       />
 
-      <WorkoutDetailModal
-        visible={Boolean(selectedWorkout)}
-        workout={selectedWorkout}
-        exercises={data.exercises}
-        weightUnit={data.preferences.weightUnit}
-        distanceUnit={data.preferences.distanceUnit}
-        onRepeatStarted={() => setActiveModalOpen(true)}
-        onSavedAsRoutine={(rName) =>
-          setToastMsg(`Saved "${rName}" to Routines.`)
-        }
-        onClose={() => setSelectedWorkout(null)}
-      />
+      {(() => {
+        const liveSelectedWorkout = selectedWorkout
+          ? data.workouts.find((w) => w.id === selectedWorkout.id) ?? selectedWorkout
+          : null;
+        return (
+          <WorkoutDetailModal
+            visible={Boolean(liveSelectedWorkout)}
+            workout={liveSelectedWorkout}
+            exercises={data.exercises}
+            weightUnit={data.preferences.weightUnit}
+            distanceUnit={data.preferences.distanceUnit}
+            onRepeatStarted={() => setActiveModalOpen(true)}
+            onSavedAsRoutine={(rName) =>
+              setToastMsg(`Saved "${rName}" to Routines.`)
+            }
+            onClose={() => setSelectedWorkout(null)}
+          />
+        );
+      })()}
 
       {/* Post-Workout Summary & PR Celebration Modal */}
       <Modal

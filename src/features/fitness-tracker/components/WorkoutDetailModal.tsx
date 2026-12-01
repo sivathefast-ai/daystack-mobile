@@ -1,4 +1,4 @@
-import { BookmarkPlus, Pencil, Play, Trash2, Trophy, X } from 'lucide-react-native';
+import { BookmarkPlus, Pencil, Play, Plus, Trash2, Trophy, X } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -18,17 +18,21 @@ import { formatLocalDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import {
+  createFitnessId,
   deleteWorkoutSession,
   saveWorkoutAsRoutine,
   startWorkoutFromPastSession,
   updateWorkoutSession,
 } from '../storage/store';
-import type {
-  DistanceUnit,
-  Exercise,
-  WeightUnit,
-  WorkoutExerciseLog,
-  WorkoutSession,
+import {
+  SET_TYPE_META,
+  type DistanceUnit,
+  type Exercise,
+  type LoggedSet,
+  type SetType,
+  type WeightUnit,
+  type WorkoutExerciseLog,
+  type WorkoutSession,
 } from '../types/fitness';
 import {
   formatDurationVerbose,
@@ -39,7 +43,56 @@ import {
   toLocalDateKey,
 } from '../utils/fitness';
 import { DecimalNumberInput } from './DecimalNumberInput';
+import { ExercisePickerModal } from './ExercisePickerModal';
 import { WorkoutDateTimePicker } from './WorkoutDateTimePicker';
+
+const SET_TYPE_CYCLE: SetType[] = ['normal', 'warmup', 'drop', 'failure'];
+
+function buildDefaultSetsForTracking(
+  trackingType: Exercise['trackingType']
+): LoggedSet[] {
+  return [0, 1, 2].map(() => ({
+    id: createFitnessId('set'),
+    type: 'normal',
+    ...(trackingType === 'duration'
+      ? { durationSec: 45 }
+      : trackingType === 'distance_time'
+        ? { distance: 1, durationSec: 300 }
+        : { reps: 10 }),
+    completed: true,
+  }));
+}
+
+function adaptSetForTracking(
+  set: LoggedSet,
+  trackingType: Exercise['trackingType']
+): LoggedSet {
+  if (trackingType === 'duration') {
+    return {
+      ...set,
+      durationSec: set.durationSec ?? 45,
+      weight: undefined,
+      reps: undefined,
+      distance: undefined,
+    };
+  }
+  if (trackingType === 'distance_time') {
+    return {
+      ...set,
+      distance: set.distance ?? 1,
+      durationSec: set.durationSec ?? 300,
+      weight: undefined,
+      reps: undefined,
+    };
+  }
+  return {
+    ...set,
+    weight: set.weight,
+    reps: set.reps ?? 10,
+    durationSec: undefined,
+    distance: undefined,
+  };
+}
 
 interface WorkoutDetailModalProps {
   visible: boolean;
@@ -69,10 +122,19 @@ export function WorkoutDetailModal({
   const [draftCompletedIso, setDraftCompletedIso] = useState('');
   const [draftDurationMin, setDraftDurationMin] = useState('45');
   const [draftExercises, setDraftExercises] = useState<WorkoutExerciseLog[]>([]);
+  const [pickerTarget, setPickerTarget] = useState<
+    'add' | { swapExLogId: string } | null
+  >(null);
 
   if (!workout) return null;
 
   const exMap = Object.fromEntries(exercises.map((e) => [e.id, e]));
+
+  const handleClose = () => {
+    setEditingInfo(false);
+    setPickerTarget(null);
+    onClose();
+  };
 
   const startEditing = () => {
     setDraftName(workout.name);
@@ -93,7 +155,9 @@ export function WorkoutDetailModal({
   const updateDraftSet = (
     exLogId: string,
     setId: string,
-    patch: { weight?: number; reps?: number }
+    patch: Partial<
+      Pick<LoggedSet, 'type' | 'weight' | 'reps' | 'durationSec' | 'distance'>
+    >
   ) => {
     setDraftExercises((prev) =>
       prev.map((ex) =>
@@ -107,6 +171,88 @@ export function WorkoutDetailModal({
     );
   };
 
+  const cycleDraftSetType = (
+    exLogId: string,
+    setId: string,
+    current: SetType
+  ) => {
+    const nextIdx = (SET_TYPE_CYCLE.indexOf(current) + 1) % SET_TYPE_CYCLE.length;
+    updateDraftSet(exLogId, setId, { type: SET_TYPE_CYCLE[nextIdx] });
+  };
+
+  const addDraftSet = (
+    exLogId: string,
+    trackingType: Exercise['trackingType']
+  ) => {
+    setDraftExercises((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== exLogId) return ex;
+        const last = ex.sets[ex.sets.length - 1];
+        const nextSet: LoggedSet = {
+          id: createFitnessId('set'),
+          type: 'normal',
+          ...(trackingType === 'duration'
+            ? { durationSec: last?.durationSec ?? 45 }
+            : trackingType === 'distance_time'
+              ? {
+                  distance: last?.distance ?? 1,
+                  durationSec: last?.durationSec ?? 300,
+                }
+              : {
+                  weight: last?.weight,
+                  reps: last?.reps ?? 10,
+                }),
+          completed: true,
+        };
+        return { ...ex, sets: [...ex.sets, nextSet] };
+      })
+    );
+  };
+
+  const removeDraftSet = (exLogId: string, setId: string) => {
+    setDraftExercises((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== exLogId || ex.sets.length <= 1) return ex;
+        return { ...ex, sets: ex.sets.filter((s) => s.id !== setId) };
+      })
+    );
+  };
+
+  const removeDraftExercise = (exLogId: string) => {
+    setDraftExercises((prev) => prev.filter((ex) => ex.id !== exLogId));
+  };
+
+  const handlePickerSelect = (selectedEx: Exercise) => {
+    if (pickerTarget === 'add') {
+      setDraftExercises((prev) => [
+        ...prev,
+        {
+          id: createFitnessId('exlog'),
+          exerciseId: selectedEx.id,
+          order: prev.length,
+          restSeconds: 90,
+          sets: buildDefaultSetsForTracking(selectedEx.trackingType),
+        },
+      ]);
+    } else if (pickerTarget && typeof pickerTarget === 'object') {
+      const targetId = pickerTarget.swapExLogId;
+      setDraftExercises((prev) =>
+        prev.map((ex) =>
+          ex.id !== targetId
+            ? ex
+            : {
+                ...ex,
+                exerciseId: selectedEx.id,
+                sets: ex.sets.map((s) =>
+                  adaptSetForTracking(s, selectedEx.trackingType)
+                ),
+              }
+        )
+      );
+    }
+    setPickerTarget(null);
+  };
+
   const saveEditInfo = () => {
     const durMin = Math.max(1, Number(draftDurationMin) || 45);
     const durSec = Math.round(durMin * 60);
@@ -118,6 +264,14 @@ export function WorkoutDetailModal({
       new Date(resolvedCompletedAt).getTime() - durSec * 1000
     ).toISOString();
 
+    const normalizedExercises = draftExercises
+      .filter((ex) => ex.sets.length > 0)
+      .map((ex, idx) => ({
+        ...ex,
+        order: idx,
+        sets: ex.sets.map((s) => ({ ...s, completed: true })),
+      }));
+
     updateWorkoutSession(workout.id, (cur) => ({
       ...cur,
       name: draftName.trim() || cur.name,
@@ -125,7 +279,7 @@ export function WorkoutDetailModal({
       startedAt: resolvedStartedAt,
       completedAt: resolvedCompletedAt,
       durationSec: durSec,
-      exercises: draftExercises,
+      exercises: normalizedExercises,
     }));
     setEditingInfo(false);
   };
@@ -135,10 +289,10 @@ export function WorkoutDetailModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View
           style={[
             styles.sheet,
@@ -176,7 +330,7 @@ export function WorkoutDetailModal({
               <Pressable onPress={startEditing} hitSlop={8}>
                 <Pencil size={17} color={theme.textTertiary} />
               </Pressable>
-              <Pressable onPress={onClose} hitSlop={10}>
+              <Pressable onPress={handleClose} hitSlop={10}>
                 <X size={20} color={theme.textSecondary} />
               </Pressable>
             </View>
@@ -214,82 +368,274 @@ export function WorkoutDetailModal({
                 <Text
                   style={[styles.tinyText, { color: theme.textSecondary, fontWeight: '700' }]}
                 >
-                  Edit Per-Set Weight & Reps
+                  Edit Exercises & Sets
                 </Text>
-                {draftExercises.map((exLog) => {
-                  const ex = exMap[exLog.exerciseId];
-                  const tType = ex?.trackingType ?? 'weight_reps';
-                  if (tType === 'duration' || tType === 'distance_time') {
-                    return null;
-                  }
-                  return (
-                    <View key={exLog.id} style={{ gap: 6 }}>
-                      <Text
-                        style={[styles.tinyText, { color: theme.textPrimary, fontWeight: '700' }]}
+                {draftExercises.length === 0 ? (
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    No exercises yet. Tap Add Exercise below.
+                  </Text>
+                ) : (
+                  draftExercises.map((exLog) => {
+                    const ex = exMap[exLog.exerciseId];
+                    const tType = ex?.trackingType ?? 'weight_reps';
+                    return (
+                      <View
+                        key={exLog.id}
+                        style={[
+                          styles.editExBlock,
+                          { borderColor: theme.borderSecondary },
+                        ]}
                       >
-                        {ex?.name ?? exLog.exerciseId}
-                      </Text>
-                      {exLog.sets.map((s, sIdx) => (
-                        <View key={s.id} style={styles.editSetRow}>
+                        <View style={styles.editExHeader}>
                           <Text
-                            style={[styles.tinyText, { color: theme.textTertiary, width: 28 }]}
+                            style={[
+                              styles.tinyText,
+                              { color: theme.textPrimary, fontWeight: '700', flex: 1 },
+                            ]}
+                            numberOfLines={1}
                           >
-                            S{sIdx + 1}
+                            {ex?.name ?? exLog.exerciseId}
                           </Text>
-                          <DecimalNumberInput
-                            placeholder={weightUnit}
-                            placeholderTextColor={theme.textPlaceholder}
-                            value={s.weight}
-                            onChangeValue={(weight) =>
-                              updateDraftSet(exLog.id, s.id, {
-                                weight,
-                              })
-                            }
+                          <Pressable
+                            onPress={() => setPickerTarget({ swapExLogId: exLog.id })}
+                            hitSlop={6}
                             style={[
-                              styles.editNumInput,
+                              styles.smallPillBtn,
                               {
                                 backgroundColor: theme.bgPrimary,
                                 borderColor: theme.borderSecondary,
-                                color: theme.textPrimary,
                               },
                             ]}
-                          />
-                          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                            {weightUnit} ×
-                          </Text>
-                          <TextInput
-                            keyboardType="number-pad"
-                            placeholder="reps"
-                            placeholderTextColor={theme.textPlaceholder}
-                            value={s.reps !== undefined ? String(s.reps) : ''}
-                            onChangeText={(v) =>
-                              updateDraftSet(exLog.id, s.id, {
-                                reps: v ? Number(v) : undefined,
-                              })
-                            }
+                          >
+                            <Text
+                              style={[
+                                styles.tinyText,
+                                { color: Palette.brand[500], fontWeight: '700' },
+                              ]}
+                            >
+                              Swap
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => removeDraftExercise(exLog.id)}
+                            hitSlop={6}
                             style={[
-                              styles.editNumInput,
+                              styles.smallPillBtn,
                               {
                                 backgroundColor: theme.bgPrimary,
                                 borderColor: theme.borderSecondary,
-                                color: theme.textPrimary,
                               },
                             ]}
-                          />
-                          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                            reps
-                          </Text>
+                          >
+                            <Trash2 size={12} color={theme.utility.error.text} />
+                          </Pressable>
                         </View>
-                      ))}
-                    </View>
-                  );
-                })}
+                        {exLog.sets.map((s, sIdx) => {
+                          const setMeta = SET_TYPE_META[s.type];
+                          const typeLabel =
+                            s.type === 'normal'
+                              ? `S${sIdx + 1}`
+                              : `${setMeta.code}${sIdx + 1}`;
+                          return (
+                            <View key={s.id} style={styles.editSetRow}>
+                              <Pressable
+                                onPress={() =>
+                                  cycleDraftSetType(exLog.id, s.id, s.type)
+                                }
+                                hitSlop={4}
+                                style={[
+                                  styles.setTypeBtn,
+                                  {
+                                    backgroundColor: theme.bgPrimary,
+                                    borderColor: theme.borderSecondary,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.tinyText,
+                                    {
+                                      color:
+                                        s.type === 'normal'
+                                          ? theme.textTertiary
+                                          : Palette.brand[500],
+                                      fontWeight: '700',
+                                    },
+                                  ]}
+                                >
+                                  {typeLabel}
+                                </Text>
+                              </Pressable>
+                              {tType === 'duration' ? (
+                                <>
+                                  <DecimalNumberInput
+                                    placeholder="sec"
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.durationSec}
+                                    onChangeValue={(durationSec) =>
+                                      updateDraftSet(exLog.id, s.id, { durationSec })
+                                    }
+                                    style={[
+                                      styles.editNumInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[styles.tinyText, { color: theme.textTertiary }]}
+                                  >
+                                    sec
+                                  </Text>
+                                </>
+                              ) : tType === 'distance_time' ? (
+                                <>
+                                  <DecimalNumberInput
+                                    placeholder={distanceUnit}
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.distance}
+                                    onChangeValue={(distance) =>
+                                      updateDraftSet(exLog.id, s.id, { distance })
+                                    }
+                                    style={[
+                                      styles.editNumInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[styles.tinyText, { color: theme.textTertiary }]}
+                                  >
+                                    {distanceUnit} ·
+                                  </Text>
+                                  <DecimalNumberInput
+                                    placeholder="sec"
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.durationSec}
+                                    onChangeValue={(durationSec) =>
+                                      updateDraftSet(exLog.id, s.id, { durationSec })
+                                    }
+                                    style={[
+                                      styles.editNumInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[styles.tinyText, { color: theme.textTertiary }]}
+                                  >
+                                    sec
+                                  </Text>
+                                </>
+                              ) : (
+                                <>
+                                  <DecimalNumberInput
+                                    placeholder={weightUnit}
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.weight}
+                                    onChangeValue={(weight) =>
+                                      updateDraftSet(exLog.id, s.id, { weight })
+                                    }
+                                    style={[
+                                      styles.editNumInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[styles.tinyText, { color: theme.textTertiary }]}
+                                  >
+                                    {weightUnit} ×
+                                  </Text>
+                                  <TextInput
+                                    keyboardType="number-pad"
+                                    placeholder="reps"
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.reps !== undefined ? String(s.reps) : ''}
+                                    onChangeText={(v) =>
+                                      updateDraftSet(exLog.id, s.id, {
+                                        reps: v ? Number(v) : undefined,
+                                      })
+                                    }
+                                    style={[
+                                      styles.editNumInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                  <Text
+                                    style={[styles.tinyText, { color: theme.textTertiary }]}
+                                  >
+                                    reps
+                                  </Text>
+                                </>
+                              )}
+                              <View style={{ flex: 1 }} />
+                              <Pressable
+                                onPress={() => removeDraftSet(exLog.id, s.id)}
+                                disabled={exLog.sets.length <= 1}
+                                hitSlop={6}
+                                style={{
+                                  opacity: exLog.sets.length <= 1 ? 0.3 : 1,
+                                  padding: 4,
+                                }}
+                              >
+                                <X size={13} color={theme.textTertiary} />
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                        <Pressable
+                          onPress={() => addDraftSet(exLog.id, tType)}
+                          style={[
+                            styles.addSetBtn,
+                            { borderColor: theme.borderSecondary },
+                          ]}
+                        >
+                          <Plus size={12} color={Palette.brand[500]} />
+                          <Text
+                            style={[
+                              styles.tinyText,
+                              { color: Palette.brand[500], fontWeight: '700' },
+                            ]}
+                          >
+                            Add Set
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                )}
+                <Button
+                  label="Add Exercise"
+                  size="sm"
+                  hierarchy="secondary-color"
+                  iconLeading={<Plus size={14} color={Palette.brand[500]} />}
+                  onPress={() => setPickerTarget('add')}
+                />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Button
                     label="Cancel"
                     size="sm"
                     hierarchy="secondary-gray"
-                    onPress={() => setEditingInfo(false)}
+                    onPress={() => {
+                      setEditingInfo(false);
+                      setPickerTarget(null);
+                    }}
                     style={{ flex: 1 }}
                   />
                   <Button
@@ -440,7 +786,7 @@ export function WorkoutDetailModal({
                             weightUnit,
                             distanceUnit
                           )}`}
-                          color={s.type === 'warmup' ? 'warning' : 'gray'}
+                          color={SET_TYPE_META[s.type].badgeColor}
                           size="sm"
                         />
                       ))}
@@ -500,6 +846,12 @@ export function WorkoutDetailModal({
           </View>
         </View>
       </View>
+      <ExercisePickerModal
+        visible={Boolean(pickerTarget)}
+        exercises={exercises}
+        onSelect={handlePickerSelect}
+        onClose={() => setPickerTarget(null)}
+      />
     </Modal>
   );
 }
@@ -572,6 +924,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  editExBlock: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    gap: 6,
+  },
+  editExHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  smallPillBtn: {
+    borderWidth: 1,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setTypeBtn: {
+    width: 34,
+    height: 28,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addSetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: Radius.sm,
+    paddingVertical: 5,
+    marginTop: 2,
   },
   editSetRow: {
     flexDirection: 'row',
