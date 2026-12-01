@@ -20,8 +20,10 @@ export interface MuscleExerciseContribution {
   exerciseName: string;
   role: 'primary' | 'secondary';
   workingSets: number;
+  completedSetsCount: number;
   failureSets: number;
   volume: number;
+  setDetails: string;
 }
 
 export interface MuscleRecoveryState {
@@ -260,6 +262,23 @@ export function computeAllMuscleRecoveryStates(
         woFailureSets += exFailures;
         totalVol += exVolume;
 
+        const setDetails = activeSets
+          .slice(0, 5)
+          .map((s) => {
+            if (ex.trackingType === 'duration') {
+              return `${s.durationSec ?? 0}s`;
+            }
+            if (ex.trackingType === 'distance_time') {
+              return `${s.distance ?? 0}`;
+            }
+            if (s.weight !== undefined && s.weight > 0) {
+              return `${s.weight}×${s.reps ?? 0}`;
+            }
+            return s.reps !== undefined ? `${s.reps}r` : 'done';
+          })
+          .join(', ')
+          .concat(activeSets.length > 5 ? ` +${activeSets.length - 5}` : '');
+
         contributions.push({
           workoutId: wo.id,
           workoutName: wo.name,
@@ -268,8 +287,10 @@ export function computeAllMuscleRecoveryStates(
           exerciseName: ex.name,
           role: isDirect ? 'primary' : 'secondary',
           workingSets: setCountForStress,
+          completedSetsCount: activeSets.length,
           failureSets: exFailures,
           volume: Math.round(exVolume),
+          setDetails,
         });
       }
 

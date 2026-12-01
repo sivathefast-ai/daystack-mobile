@@ -9,7 +9,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -98,7 +98,21 @@ export function MuscleRecoverySection({
   const [selectedEvent, setSelectedEvent] =
     useState<RecoveryTimelineEvent | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
-  const [refNowMs] = useState(() => Date.now());
+  const [tickMs, setTickMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setTickMs(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const refNowMs = useMemo(() => {
+    let maxWoMs = 0;
+    for (const w of data.workouts) {
+      const t = new Date(w.completedAt ?? w.startedAt).getTime();
+      if (Number.isFinite(t) && t > maxWoMs) maxWoMs = t;
+    }
+    return Math.max(tickMs, maxWoMs);
+  }, [tickMs, data.workouts]);
 
   const exercisesMap = useMemo(
     () => new Map(data.exercises.map((e) => [e.id, e])),
@@ -187,6 +201,7 @@ export function MuscleRecoverySection({
   const handleSelectMuscleFromList = (muscle: MuscleGroup) => {
     setSelectedMuscle(muscle);
     setBodyView(FRONT_MUSCLES.has(muscle) ? 'front' : 'back');
+    setModalMuscle(muscle);
   };
 
   return (
@@ -197,7 +212,7 @@ export function MuscleRecoverySection({
           style={{ flex: 1 }}
           label="Bio Readiness"
           value={`${summary.avgPct}%`}
-          supportingText={`${summary.readyCount}/12 muscles ready`}
+          supportingText={`${summary.readyCount}/${orderedMuscles.length} muscles ready`}
           icon={<ShieldCheck size={16} color={theme.utility.success.text} />}
         />
         <MetricCard
@@ -456,14 +471,68 @@ export function MuscleRecoverySection({
                   </Text>
                 </Pressable>
               </View>
+
+              {/* Inline Completed Exercises Causing Soreness */}
+              {inspectedState.contributions.length > 0 ? (
+                <Pressable
+                  onPress={() => setModalMuscle(inspectedState.muscle)}
+                  style={styles.hudContributorsBox}
+                >
+                  <Text style={styles.hudContribHeader}>
+                    COMPLETED EXERCISES CAUSING LOAD
+                  </Text>
+                  {inspectedState.contributions.slice(0, 4).map((c, idx) => (
+                    <View
+                      key={`${c.workoutId}-${c.exerciseId}-${idx}`}
+                      style={styles.hudContribRow}
+                    >
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text
+                          style={styles.hudContribTitle}
+                          numberOfLines={1}
+                        >
+                          {c.exerciseName}
+                        </Text>
+                        <Text
+                          style={styles.hudContribSub}
+                          numberOfLines={1}
+                        >
+                          {c.role === 'primary' ? 'Direct' : 'Stabilizer'} ·{' '}
+                          {c.completedSetsCount} completed set(s)
+                          {c.setDetails ? ` (${c.setDetails})` : ''}
+                        </Text>
+                      </View>
+                      <Text style={styles.hudContribVol}>
+                        {c.volume > 0
+                          ? `${c.volume} ${data.preferences.weightUnit}`
+                          : 'BW'}
+                      </Text>
+                    </View>
+                  ))}
+                  {inspectedState.contributions.length > 4 ? (
+                    <Text style={styles.hudContribMore}>
+                      +{inspectedState.contributions.length - 4} more (tap to view all)
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ) : (
+                <Text style={styles.hudMetaText}>
+                  No completed sets trained {inspectedState.muscle} in the last 7 days.
+                </Text>
+              )}
             </View>
           </View>
 
-          {/* 12-Muscle Readiness List */}
+          {/* Anatomical Readiness List */}
           <Card style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-              All 12 Anatomical Groups
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+                All {orderedMuscles.length} Anatomical Groups
+              </Text>
+              <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                Tap muscle to inspect exercises
+              </Text>
+            </View>
             <View style={{ gap: Space.sm }}>
               {orderedMuscles.map((st) => {
                 const meta = STATUS_META[st.status];
@@ -534,6 +603,23 @@ export function MuscleRecoverySection({
                             : '100% Fresh'}
                       </Text>
                     </View>
+                    {st.contributions.length > 0 ? (
+                      <Text
+                        style={[
+                          styles.tinyText,
+                          { color: theme.fgBrandPrimary, fontWeight: '600' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        From:{' '}
+                        {Array.from(
+                          new Set(st.contributions.map((c) => c.exerciseName))
+                        )
+                          .slice(0, 3)
+                          .join(', ')}
+                        {st.contributions.length > 3 ? '…' : ''}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -797,7 +883,7 @@ export function MuscleRecoverySection({
                         },
                       ]}
                     >
-                      <View style={{ flex: 1 }}>
+                      <View style={{ flex: 1, gap: 2 }}>
                         <Text
                           style={[
                             styles.contribTitle,
@@ -812,11 +898,26 @@ export function MuscleRecoverySection({
                             { color: theme.textTertiary },
                           ]}
                         >
-                          {c.workoutName} · {c.workingSets} sets ({c.role})
+                          {c.workoutName} · {c.completedSetsCount} completed sets (
+                          {c.role === 'primary' ? 'Direct' : 'Stabilizer'})
                         </Text>
+                        {c.setDetails ? (
+                          <Text
+                            style={[
+                              styles.tinyText,
+                              { color: theme.textSecondary, fontWeight: '600' },
+                            ]}
+                          >
+                            Completed: {c.setDetails}
+                          </Text>
+                        ) : null}
                       </View>
                       <Badge
-                        label={`${c.volume} ${data.preferences.weightUnit}`}
+                        label={
+                          c.volume > 0
+                            ? `${c.volume} ${data.preferences.weightUnit}`
+                            : 'BW'
+                        }
                         color={c.role === 'primary' ? 'brand' : 'gray'}
                         size="sm"
                       />
@@ -1139,6 +1240,45 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#7DD3FC',
     letterSpacing: 0.4,
+  },
+  hudContributorsBox: {
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: '#163757',
+    backgroundColor: '#050F1E',
+    padding: 8,
+    gap: 6,
+  },
+  hudContribHeader: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: '#38BDF8',
+  },
+  hudContribRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  hudContribTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#F1F5F9',
+  },
+  hudContribSub: {
+    fontSize: 10,
+    color: '#94A3B8',
+  },
+  hudContribVol: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#7DD3FC',
+  },
+  hudContribMore: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#38BDF8',
   },
   card: {
     gap: Space.md,
