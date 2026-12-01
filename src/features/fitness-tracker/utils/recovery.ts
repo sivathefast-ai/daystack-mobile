@@ -167,6 +167,21 @@ function getRecoveryWindowHours(
   );
 }
 
+function computeSessionRemainingFatigueRatio(
+  directSets: number,
+  secondarySets: number,
+  elapsedMs: number,
+  windowHours: number
+): number {
+  const windowMs = Math.max(1, windowHours) * 3600 * 1000;
+  const timeFractionLeft = Math.max(0, 1 - elapsedMs / windowMs);
+  const initialFatigueWeight =
+    directSets > 0
+      ? 1
+      : Math.min(0.45, 0.18 + Math.max(1, secondarySets) * 0.06);
+  return initialFatigueWeight * timeFractionLeft;
+}
+
 export function computeAllMuscleRecoveryStates(
   workouts: WorkoutSession[],
   exercisesMap: Map<string, Exercise>,
@@ -269,7 +284,12 @@ export function computeAllMuscleRecoveryStates(
         avgRpe
       );
       const windowMs = windowHours * 3600 * 1000;
-      const sessionRemainingRatio = Math.max(0, 1 - elapsedMs / windowMs);
+      const sessionRemainingRatio = computeSessionRemainingFatigueRatio(
+        woDirectSets,
+        woSecondarySets,
+        elapsedMs,
+        windowHours
+      );
       const sessionReadyMs = doneMs + windowMs;
 
       if (!latestTrainedAt) {
@@ -444,9 +464,17 @@ export function buildRecoveryTimelineEvents(
         );
         const windowMs = windowHours * 3600 * 1000;
         const readyMs = completedAtMs + windowMs;
+        const woDirect = stats.role === 'primary' ? stats.workingSets : 0;
+        const woSec = stats.role === 'secondary' ? stats.workingSets : 0;
+        const remRatio = computeSessionRemainingFatigueRatio(
+          woDirect,
+          woSec,
+          elapsedMs,
+          windowHours
+        );
         const pct = Math.max(
           0,
-          Math.min(100, Math.round((elapsedMs / windowMs) * 100))
+          Math.min(100, Math.round((1 - remRatio) * 100))
         );
         const remainingMs = Math.max(0, readyMs - nowMs);
 

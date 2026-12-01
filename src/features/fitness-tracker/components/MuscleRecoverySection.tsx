@@ -516,7 +516,9 @@ export function MuscleRecoverySection({
                         style={[styles.tinyText, { color: theme.textTertiary }]}
                       >
                         {st.lastTrainedAt
-                          ? `${st.directSets} direct · ${st.secondarySets} assist`
+                          ? st.directSets === 0 && st.secondarySets > 0
+                            ? `${st.secondarySets} assist (stabilizer load)`
+                            : `${st.directSets} direct · ${st.secondarySets} assist`
                           : 'Untrained last 7 days'}
                       </Text>
                       <Text

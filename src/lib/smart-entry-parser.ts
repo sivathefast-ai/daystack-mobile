@@ -431,8 +431,8 @@ const WORKOUT_KEYWORDS: { pattern: RegExp; muscle: SmartWorkoutMuscle }[] = [
   { pattern: /\b(reverse\s*wrist\s*curls?|wrist\s*(?:curls?|rollers?|extensions?|flexion|pronation|supination)|wrists?)\b/i, muscle: 'Wrists' },
   { pattern: /\b(pike\s*push[-\s]*ups?|overhead\s*press|ohp|shoulder\s*press|lateral\s*raises?|face\s*pulls?|rear\s*delts?|upright\s*rows?|arnold\s*press|front\s*raises?)\b/i, muscle: 'Shoulders' },
   { pattern: /\b(bench\s*press|incline.*press|chest\s*press|chest\s*fly|cable\s*fly|pec\s*deck|push[-\s]*ups?)\b/i, muscle: 'Chest' },
+  { pattern: /\b(rdl|romanian(?:\s+deadlift)?|squat|leg\s*press|hip\s*thrust|leg\s*extension|leg\s*curl|hamstring(?:\s*curl)?|swiss\s*ball\s*curl|nordic|lunge|calf|calves)\b/i, muscle: 'Legs' },
   { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|lat\s*pulldown|barbell\s*row|seal\s*row|machine\s*row|cable\s*row|t-bar\s*row|rows?)\b/i, muscle: 'Back' },
-  { pattern: /\b(squat|leg\s*press|rdl|romanian|hip\s*thrust|leg\s*extension|leg\s*curl|lunge|calf|calves)\b/i, muscle: 'Legs' },
   { pattern: /\b(preacher\s*curls?|hammer\s*curls?|biceps?|curls?|skullcrushers?|triceps?|pushdowns?|overhead\s*extensions?|dips?)\b/i, muscle: 'Arms' },
   { pattern: /\b(neck\s*(?:curl|extension|flexion))\b/i, muscle: 'Neck' },
   { pattern: /\b(plank|crunch|leg\s*raise|ab\s*wheel|core|russian\s*twist)\b/i, muscle: 'Core' },
@@ -615,15 +615,37 @@ function parseWorkoutEntryOffline(inputText: string): SmartWorkoutResult | null 
             : val;
           exerciseRaw = exerciseRaw.replace(inlineWeight[0], '').trim();
         }
+      } else if (sets === null && /^\d{1,2}$/.test(col)) {
+        sets = Number(col);
+      } else if (
+        sets !== null &&
+        reps === null &&
+        /^(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?(?:\s*\/\s*(?:leg|side|arm))?$/i.test(col)
+      ) {
+        const rm =
+          /^(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/i.exec(col);
+        if (rm) {
+          const rMin = Number(rm[1]);
+          const rMax = rm[2] ? Number(rm[2]) : null;
+          reps = rMax ?? rMin;
+          repRange = rMax ? `${rMin}-${rMax}` : null;
+        }
+      } else if (
+        sets !== null &&
+        reps !== null &&
+        restSeconds !== null &&
+        /^(\d(?:\.\d)?)(?:\s*[-–—]\s*(\d(?:\.\d)?))?$/.test(col)
+      ) {
+        noteParts.push(`${col} RIR`);
       } else {
         noteParts.push(col);
       }
     }
 
     if (exerciseRaw) {
-      const matchedWorkoutRule = WORKOUT_KEYWORDS.find(
-        (k) => k.pattern.test(exerciseRaw) || k.pattern.test(inputText)
-      );
+      const matchedWorkoutRule =
+        WORKOUT_KEYWORDS.find((k) => k.pattern.test(exerciseRaw)) ??
+        WORKOUT_KEYWORDS.find((k) => k.pattern.test(inputText));
       if (matchedWorkoutRule || sets !== null || restSeconds !== null) {
         const muscleGroup = matchedWorkoutRule?.muscle ?? 'Full Body';
         if (muscleGroup === 'Cardio' && restSeconds && !durationMin) {
