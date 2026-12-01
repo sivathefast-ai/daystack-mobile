@@ -1,4 +1,5 @@
 import {
+  Calendar,
   CheckCircle2,
   Cloud,
   Download,
@@ -10,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -38,6 +39,8 @@ import {
   updateProfilePreferences,
   useFinanceState,
 } from '@/features/expense-tracker/storage/store';
+import type { ExpensePeriodMode } from '@/features/expense-tracker/types/finance';
+import { resolveExpensePeriodBounds } from '@/features/expense-tracker/utils/finance';
 import {
   resetNotesWorkspace,
   syncNotesNowWithCloud,
@@ -92,9 +95,43 @@ export default function SettingsScreen() {
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [backupModal, setBackupModal] = useState<'export' | 'import' | null>(
-    null
+  const [backupModal, setBackupModal] = useState<'export' | 'import' | null>(null);
+  const todayIso = getTodayIsoDate();
+  const [customStartEdit, setCustomStartEdit] = useState<{
+    profileId: string;
+    value: string;
+  } | null>(null);
+  const [customEndEdit, setCustomEndEdit] = useState<{
+    profileId: string;
+    value: string;
+  } | null>(null);
+
+  const activePeriodBounds = useMemo(
+    () => resolveExpensePeriodBounds(data.preferences, todayIso, 0),
+    [data.preferences, todayIso]
   );
+
+  const defaultRange27 = useMemo(() => {
+    const [y, m] = todayIso.split('-').map(Number);
+    const startDt = new Date(y || 2026, (m || 1) - 1, 27);
+    const endDt = new Date(y || 2026, m || 1, 27);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { start: fmt(startDt), end: fmt(endDt) };
+  }, [todayIso]);
+
+  const customStartDraft =
+    customStartEdit && customStartEdit.profileId === activeProfile.id
+      ? customStartEdit.value
+      : data.preferences.customPeriodStart || defaultRange27.start;
+  const customEndDraft =
+    customEndEdit && customEndEdit.profileId === activeProfile.id
+      ? customEndEdit.value
+      : data.preferences.customPeriodEnd || defaultRange27.end;
+
+  const activePeriodMode: ExpensePeriodMode =
+    data.preferences.periodMode ??
+    ((data.preferences.monthStartsOn || 1) > 1 ? 'billing_cycle' : 'calendar');
 
   const handleAuth = async () => {
     if (!email.trim() || !password) {
@@ -363,6 +400,353 @@ export default function SettingsScreen() {
                 setStatusMsg(nextVal ? 'Privacy mode enabled.' : 'Privacy mode disabled.');
               }}
             />
+          </View>
+        </Card>
+
+        {/* Expense Tracking Period / Billing Cycle */}
+        <Card style={styles.card}>
+          <View style={styles.switchRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+              <Calendar size={18} color={theme.fgBrandPrimary} />
+              <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+                Expense Tracking Period
+              </Text>
+            </View>
+            <Badge
+              label={activePeriodBounds.label}
+              color={activePeriodMode === 'calendar' ? 'gray' : 'brand'}
+              size="sm"
+            />
+          </View>
+          <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+            Choose standard calendar months (1st–End), a repeating payday/billing day (like 27th to next month 27th), or fixed custom dates.
+          </Text>
+
+          <View style={styles.pillRow}>
+            {(
+              [
+                { id: 'calendar', label: 'Monthly' },
+                { id: 'billing_cycle', label: 'Cycle Day' },
+                { id: 'custom_range', label: 'Custom Dates' },
+              ] as { id: ExpensePeriodMode; label: string }[]
+            ).map((opt) => {
+              const active = activePeriodMode === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => {
+                    if (opt.id === 'calendar') {
+                      updateProfilePreferences({
+                        periodMode: 'calendar',
+                        monthStartsOn: 1,
+                        cycleEndInclusive: false,
+                      });
+                      setStatusMsg('Switched to standard Calendar Month (1st–End).');
+                    } else if (opt.id === 'billing_cycle') {
+                      const nextStart =
+                        data.preferences.monthStartsOn > 1
+                          ? data.preferences.monthStartsOn
+                          : 27;
+                      updateProfilePreferences({
+                        periodMode: 'billing_cycle',
+                        monthStartsOn: nextStart,
+                      });
+                      setStatusMsg(`Switched to repeating cycle starting day ${nextStart}.`);
+                    } else {
+                      updateProfilePreferences({
+                        periodMode: 'custom_range',
+                        customPeriodStart:
+                          data.preferences.customPeriodStart || defaultRange27.start,
+                        customPeriodEnd:
+                          data.preferences.customPeriodEnd || defaultRange27.end,
+                      });
+                      setStatusMsg('Switched to custom date range period.');
+                    }
+                  }}
+                  style={[
+                    styles.pill,
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingHorizontal: Space.sm,
+                      backgroundColor: active
+                        ? theme.utility.brand.bg
+                        : theme.bgSecondary,
+                      borderColor: active
+                        ? theme.utility.brand.border
+                        : theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      {
+                        fontSize: 12,
+                        color: active
+                          ? theme.utility.brand.text
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {activePeriodMode === 'billing_cycle' ? (
+            <View style={{ gap: Space.md }}>
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                    Cycle Start Day of Month
+                  </Text>
+                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                    Resets automatically on day {data.preferences.monthStartsOn || 27} every month
+                  </Text>
+                </View>
+                <View style={styles.inlineRow}>
+                  <Pressable
+                    onPress={() => {
+                      const cur = data.preferences.monthStartsOn || 1;
+                      const next = Math.max(1, cur - 1);
+                      updateProfilePreferences({
+                        periodMode: 'billing_cycle',
+                        monthStartsOn: next,
+                      });
+                    }}
+                    style={[
+                      styles.stepBtn,
+                      {
+                        backgroundColor: theme.bgSecondary,
+                        borderColor: theme.borderSecondary,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>-</Text>
+                  </Pressable>
+                  <Text
+                    style={{
+                      minWidth: 28,
+                      textAlign: 'center',
+                      fontSize: 15,
+                      fontWeight: '700',
+                      color: theme.textPrimary,
+                    }}
+                  >
+                    {data.preferences.monthStartsOn || 1}
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      const cur = data.preferences.monthStartsOn || 1;
+                      const next = Math.min(28, cur + 1);
+                      updateProfilePreferences({
+                        periodMode: 'billing_cycle',
+                        monthStartsOn: next,
+                      });
+                    }}
+                    style={[
+                      styles.stepBtn,
+                      {
+                        backgroundColor: theme.bgSecondary,
+                        borderColor: theme.borderSecondary,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {[1, 10, 15, 20, 25, 27, 28].map((dayNum) => {
+                  const active = (data.preferences.monthStartsOn || 1) === dayNum;
+                  return (
+                    <Pressable
+                      key={dayNum}
+                      onPress={() =>
+                        updateProfilePreferences({
+                          periodMode: 'billing_cycle',
+                          monthStartsOn: dayNum,
+                        })
+                      }
+                      style={[
+                        styles.pill,
+                        {
+                          paddingVertical: 6,
+                          paddingHorizontal: Space.md,
+                          backgroundColor: active
+                            ? theme.utility.brand.bg
+                            : theme.bgSecondary,
+                          borderColor: active
+                            ? theme.utility.brand.border
+                            : theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color: active
+                            ? theme.utility.brand.text
+                            : theme.textSecondary,
+                        }}
+                      >
+                        Day {dayNum}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.pillRow}>
+                {[
+                  {
+                    inclusive: false,
+                    label: `Day ${data.preferences.monthStartsOn || 27} → Day ${Math.max(1, (data.preferences.monthStartsOn || 27) - 1)}`,
+                  },
+                  {
+                    inclusive: true,
+                    label: `Day ${data.preferences.monthStartsOn || 27} → Next Day ${data.preferences.monthStartsOn || 27}`,
+                  },
+                ].map((opt) => {
+                  const active =
+                    Boolean(data.preferences.cycleEndInclusive) === opt.inclusive;
+                  return (
+                    <Pressable
+                      key={String(opt.inclusive)}
+                      onPress={() =>
+                        updateProfilePreferences({
+                          cycleEndInclusive: opt.inclusive,
+                        })
+                      }
+                      style={[
+                        styles.pill,
+                        {
+                          flex: 1,
+                          alignItems: 'center',
+                          paddingVertical: 7,
+                          paddingHorizontal: Space.sm,
+                          backgroundColor: active
+                            ? theme.utility.indigo.bg
+                            : theme.bgSecondary,
+                          borderColor: active
+                            ? theme.utility.indigo.border
+                            : theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: active
+                            ? theme.utility.indigo.text
+                            : theme.textSecondary,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {activePeriodMode === 'custom_range' ? (
+            <View style={{ gap: Space.md }}>
+              <View style={styles.inlineRow}>
+                <View style={{ flex: 1 }}>
+                  <Input
+                    label="Start Date"
+                    placeholder="YYYY-MM-DD"
+                    value={customStartDraft}
+                    onChangeText={(value) =>
+                      setCustomStartEdit({ profileId: activeProfile.id, value })
+                    }
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Input
+                    label="End Date"
+                    placeholder="YYYY-MM-DD"
+                    value={customEndDraft}
+                    onChangeText={(value) =>
+                      setCustomEndEdit({ profileId: activeProfile.id, value })
+                    }
+                  />
+                </View>
+              </View>
+              <View style={styles.pillRow}>
+                <Button
+                  label="Set 27th → Next 27th"
+                  size="sm"
+                  hierarchy="secondary-color"
+                  onPress={() => {
+                    setCustomStartEdit(null);
+                    setCustomEndEdit(null);
+                    updateProfilePreferences({
+                      periodMode: 'custom_range',
+                      customPeriodStart: defaultRange27.start,
+                      customPeriodEnd: defaultRange27.end,
+                    });
+                    setStatusMsg(
+                      `Custom period set to ${defaultRange27.start} → ${defaultRange27.end}.`
+                    );
+                  }}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Apply Dates"
+                  size="sm"
+                  hierarchy="primary"
+                  onPress={() => {
+                    const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+                    if (
+                      !isoRe.test(customStartDraft.trim()) ||
+                      !isoRe.test(customEndDraft.trim())
+                    ) {
+                      setStatusMsg('Use YYYY-MM-DD format for custom start and end dates.');
+                      return;
+                    }
+                    const s = customStartDraft.trim();
+                    const e =
+                      customEndDraft.trim() >= s ? customEndDraft.trim() : s;
+                    updateProfilePreferences({
+                      periodMode: 'custom_range',
+                      customPeriodStart: s,
+                      customPeriodEnd: e,
+                    });
+                    setCustomStartEdit(null);
+                    setCustomEndEdit(null);
+                    setStatusMsg(`Custom period updated: ${s} → ${e}.`);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <View
+            style={[
+              styles.periodPreview,
+              {
+                backgroundColor: theme.bgSecondary,
+                borderColor: theme.borderSecondary,
+              },
+            ]}
+          >
+            <Text style={[styles.tinyText, { color: theme.textSecondary, fontWeight: '600' }]}>
+              Active Range: {activePeriodBounds.startDate} to {activePeriodBounds.endDate}
+            </Text>
           </View>
         </Card>
 
@@ -957,6 +1341,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.md,
+  },
+  stepBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodPreview: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Space.md,
+    paddingVertical: Space.sm,
   },
   switchRow: {
     flexDirection: 'row',

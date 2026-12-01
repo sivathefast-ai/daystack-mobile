@@ -20,7 +20,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { getCurrentMonthKey, getTodayIsoDate } from '@/lib/format';
+import { getTodayIsoDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { ChartBarColors, Radius, Space } from '@/theme/tokens';
 import {
@@ -44,21 +44,10 @@ import {
   evaluateBudgetProgress,
   evaluateGoalProgress,
   formatMoney,
+  resolveExpensePeriodBounds,
 } from '../utils/finance';
 import { BreakdownDetailModal } from './BreakdownDetailModal';
 import { FinanceIcon } from './FinanceIcon';
-
-function shiftMonthKey(monthKey: string, delta: number): string {
-  const [y, m] = monthKey.split('-').map(Number);
-  const d = new Date(y || 2026, (m || 1) - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-function formatMonthLabel(monthKey: string): string {
-  const [y, m] = monthKey.split('-').map(Number);
-  const d = new Date(y || 2026, (m || 1) - 1, 1);
-  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-}
 
 export function PlanningAnalyticsSection({
   data,
@@ -69,10 +58,9 @@ export function PlanningAnalyticsSection({
 }) {
   const { theme } = useDaystackTheme();
   const today = getTodayIsoDate();
-  const currentMonthKey = getCurrentMonthKey();
   const { currency, privacyMode } = data.preferences;
 
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const [cycleOffset, setCycleOffset] = useState(0);
   const [detailTarget, setDetailTarget] = useState<
     | { kind: 'category'; categoryId: string }
     | { kind: 'budget'; budgetId: string }
@@ -101,9 +89,18 @@ export function PlanningAnalyticsSection({
     [data.budgets, data.transactions, today, data.preferences]
   );
 
+  const periodBounds = useMemo(
+    () => resolveExpensePeriodBounds(data.preferences, today, cycleOffset),
+    [data.preferences, today, cycleOffset]
+  );
+
   const categoryBreakdown = useMemo(
-    () => computeCategorySpending(data, selectedMonth),
-    [data, selectedMonth]
+    () =>
+      computeCategorySpending(data, {
+        startDate: periodBounds.startDate,
+        endDate: periodBounds.endDate,
+      }),
+    [data, periodBounds]
   );
 
   const monthTotalSpend = useMemo(
@@ -124,7 +121,8 @@ export function PlanningAnalyticsSection({
       .filter(
         (tx) =>
           tx.type === 'expense' &&
-          tx.date.startsWith(selectedMonth) &&
+          tx.date >= periodBounds.startDate &&
+          tx.date <= periodBounds.endDate &&
           tx.categoryId === entry.category.id
       )
       .sort(
@@ -137,7 +135,7 @@ export function PlanningAnalyticsSection({
         ev.budget.categoryIds.includes(entry.category.id)
     );
     return { entry, txs, matchingBudgets };
-  }, [detailTarget, categoryBreakdown, data.transactions, selectedMonth, budgetEvals]);
+  }, [detailTarget, categoryBreakdown, data.transactions, periodBounds, budgetEvals]);
 
   const selectedBudgetDetail = useMemo(() => {
     if (detailTarget?.kind !== 'budget') return null;
@@ -213,13 +211,13 @@ export function PlanningAnalyticsSection({
               Category Breakdown
             </Text>
             <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-              {formatMonthLabel(selectedMonth)} · Total{' '}
+              {periodBounds.label} · Total{' '}
               {formatMoney(monthTotalSpend, currency, privacyMode)}
             </Text>
           </View>
           <View style={styles.monthNav}>
             <Pressable
-              onPress={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+              onPress={() => setCycleOffset((c) => c - 1)}
               hitSlop={8}
               style={[
                 styles.monthBtn,
@@ -228,23 +226,23 @@ export function PlanningAnalyticsSection({
                   borderColor: theme.borderSecondary,
                 },
               ]}
-              accessibilityLabel="Previous month"
+              accessibilityLabel="Previous period"
             >
               <ChevronLeft size={16} color={theme.textSecondary} />
             </Pressable>
             <Pressable
-              disabled={selectedMonth >= currentMonthKey}
-              onPress={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+              disabled={cycleOffset >= 0}
+              onPress={() => setCycleOffset((c) => Math.min(0, c + 1))}
               hitSlop={8}
               style={[
                 styles.monthBtn,
                 {
                   backgroundColor: theme.bgSecondary,
                   borderColor: theme.borderSecondary,
-                  opacity: selectedMonth >= currentMonthKey ? 0.4 : 1,
+                  opacity: cycleOffset >= 0 ? 0.4 : 1,
                 },
               ]}
-              accessibilityLabel="Next month"
+              accessibilityLabel="Next period"
             >
               <ChevronRight size={16} color={theme.textSecondary} />
             </Pressable>
@@ -252,7 +250,7 @@ export function PlanningAnalyticsSection({
         </View>
         {categoryBreakdown.length === 0 ? (
           <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-            No expenses recorded for {formatMonthLabel(selectedMonth)}.
+            No expenses recorded for {periodBounds.label}.
           </Text>
         ) : (
           <View style={{ gap: Space.md }}>
@@ -666,7 +664,7 @@ export function PlanningAnalyticsSection({
         <BreakdownDetailModal
           visible
           title={selectedCategoryDetail.entry.category.label}
-          subtitle={`${formatMonthLabel(selectedMonth)} · ${selectedCategoryDetail.entry.count} transaction(s)`}
+          subtitle={`${periodBounds.label} · ${selectedCategoryDetail.entry.count} transaction(s)`}
           icon={selectedCategoryDetail.entry.category.icon}
           badgeColor={selectedCategoryDetail.entry.category.badgeColor}
           summaryMetrics={[

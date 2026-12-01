@@ -239,6 +239,8 @@ export interface LoanItem {
   notes?: string;
 }
 
+export type ExpensePeriodMode = 'calendar' | 'billing_cycle' | 'custom_range';
+
 export interface ProfilePreferences {
   currency: CurrencyCode;
   monthlyBudget: number;
@@ -247,6 +249,10 @@ export interface ProfilePreferences {
   defaultPaymentMethod: PaymentMethod;
   weekStartsOn: 0 | 1;
   monthStartsOn: number;
+  periodMode?: ExpensePeriodMode;
+  cycleEndInclusive?: boolean;
+  customPeriodStart?: string;
+  customPeriodEnd?: string;
   privacyMode: boolean;
   pinCodeHash?: string;
   excludedReportCategoryIds: string[];

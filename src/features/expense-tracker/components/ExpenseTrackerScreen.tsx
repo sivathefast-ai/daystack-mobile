@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Badge } from '@/components/ui/Badge';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { getCurrentMonthKey } from '@/lib/format';
+import { getTodayIsoDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import {
@@ -51,15 +51,15 @@ const SECTIONS: {
 export function ExpenseTrackerScreen() {
   const { theme } = useDaystackTheme();
   const { state, activeProfile, data, isHydrated } = useFinanceState();
-  const monthKey = getCurrentMonthKey();
+  const todayIso = getTodayIsoDate();
 
   const [section, setSection] = useState<ExpenseSection>('overview');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
 
   const metrics = useMemo(
-    () => computeDashboardMetrics(data, monthKey),
-    [data, monthKey]
+    () => computeDashboardMetrics(data, todayIso),
+    [data, todayIso]
   );
 
   const openQuickAdd = () => {

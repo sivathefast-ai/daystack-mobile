@@ -116,6 +116,8 @@ function createEmptyProfileData(
       defaultPaymentMethod: 'Card',
       weekStartsOn: 1,
       monthStartsOn: 1,
+      periodMode: 'calendar',
+      cycleEndInclusive: false,
       privacyMode: false,
       excludedReportCategoryIds: [],
       themeVariant: 'default',

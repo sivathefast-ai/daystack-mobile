@@ -8,6 +8,7 @@ import {
   type Account,
   type BudgetItem,
   type BudgetPeriod,
+  type ExpensePeriodMode,
   type FinanceCategory,
   type FinanceProfileData,
   type LoanItem,
@@ -90,6 +91,10 @@ export interface DashboardMetrics {
   lentOutstanding: number;
   borrowedOutstanding: number;
   netWorth: number;
+  periodLabel: string;
+  periodStart: string;
+  periodEnd: string;
+  periodMode: ExpensePeriodMode;
   monthIncome: number;
   monthExpense: number;
   monthNetCashflow: number;
@@ -102,9 +107,169 @@ export interface DashboardMetrics {
   }[];
 }
 
+export interface ExpensePeriodBounds {
+  startDate: string;
+  endDate: string;
+  label: string;
+  shortLabel: string;
+  mode: ExpensePeriodMode;
+}
+
+function formatRangeHumanLabel(start: Date, end: Date): string {
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const sStr = start.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+  const eStr = end.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  return `${sStr} – ${eStr}`;
+}
+
+export function resolveExpensePeriodBounds(
+  preferences: Pick<
+    ProfilePreferences,
+    | 'periodMode'
+    | 'monthStartsOn'
+    | 'cycleEndInclusive'
+    | 'customPeriodStart'
+    | 'customPeriodEnd'
+  >,
+  referenceDateIso: string,
+  cycleOffset = 0
+): ExpensePeriodBounds {
+  const mode: ExpensePeriodMode =
+    preferences.periodMode ??
+    ((preferences.monthStartsOn || 1) > 1 ? 'billing_cycle' : 'calendar');
+
+  if (mode === 'custom_range' && preferences.customPeriodStart) {
+    const baseStart = parseIsoDate(preferences.customPeriodStart);
+    const hasEnd =
+      preferences.customPeriodEnd &&
+      preferences.customPeriodEnd >= preferences.customPeriodStart;
+    const baseEnd = hasEnd
+      ? parseIsoDate(preferences.customPeriodEnd!)
+      : new Date(
+          baseStart.getFullYear(),
+          baseStart.getMonth() + 1,
+          baseStart.getDate()
+        );
+
+    let shiftedStart = baseStart;
+    let shiftedEnd = baseEnd;
+    if (cycleOffset !== 0) {
+      if (baseStart.getDate() === baseEnd.getDate()) {
+        shiftedStart = new Date(
+          baseStart.getFullYear(),
+          baseStart.getMonth() + cycleOffset,
+          baseStart.getDate()
+        );
+        shiftedEnd = new Date(
+          baseEnd.getFullYear(),
+          baseEnd.getMonth() + cycleOffset,
+          baseEnd.getDate()
+        );
+      } else {
+        const spanDays =
+          Math.max(
+            1,
+            Math.round((baseEnd.getTime() - baseStart.getTime()) / 86400000) + 1
+          );
+        shiftedStart = new Date(
+          baseStart.getFullYear(),
+          baseStart.getMonth(),
+          baseStart.getDate() + cycleOffset * spanDays
+        );
+        shiftedEnd = new Date(
+          baseEnd.getFullYear(),
+          baseEnd.getMonth(),
+          baseEnd.getDate() + cycleOffset * spanDays
+        );
+      }
+    }
+
+    return {
+      startDate: toIsoDate(shiftedStart),
+      endDate: toIsoDate(shiftedEnd),
+      label: formatRangeHumanLabel(shiftedStart, shiftedEnd),
+      shortLabel: shiftedStart.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      }),
+      mode,
+    };
+  }
+
+  const ref = parseIsoDate(referenceDateIso);
+
+  if (mode === 'billing_cycle') {
+    const startDay = Math.min(
+      28,
+      Math.max(1, Math.round(preferences.monthStartsOn || 1))
+    );
+    const anchorStart =
+      ref.getDate() >= startDay
+        ? new Date(ref.getFullYear(), ref.getMonth(), startDay)
+        : new Date(ref.getFullYear(), ref.getMonth() - 1, startDay);
+    const cycleStart = new Date(
+      anchorStart.getFullYear(),
+      anchorStart.getMonth() + cycleOffset,
+      startDay
+    );
+    const nextStart = new Date(
+      cycleStart.getFullYear(),
+      cycleStart.getMonth() + 1,
+      startDay
+    );
+    const cycleEnd = preferences.cycleEndInclusive
+      ? nextStart
+      : new Date(
+          nextStart.getFullYear(),
+          nextStart.getMonth(),
+          nextStart.getDate() - 1
+        );
+
+    return {
+      startDate: toIsoDate(cycleStart),
+      endDate: toIsoDate(cycleEnd),
+      label: formatRangeHumanLabel(cycleStart, cycleEnd),
+      shortLabel: cycleStart.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      }),
+      mode,
+    };
+  }
+
+  const cycleStart = new Date(
+    ref.getFullYear(),
+    ref.getMonth() + cycleOffset,
+    1
+  );
+  const cycleEnd = new Date(
+    cycleStart.getFullYear(),
+    cycleStart.getMonth() + 1,
+    0
+  );
+  return {
+    startDate: toIsoDate(cycleStart),
+    endDate: toIsoDate(cycleEnd),
+    label: cycleStart.toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    }),
+    shortLabel: cycleStart.toLocaleDateString('en-US', { month: 'short' }),
+    mode: 'calendar',
+  };
+}
+
 export function computeDashboardMetrics(
   profile: FinanceProfileData,
-  currentMonthKey: string
+  referenceDateOrMonthKey: string
 ): DashboardMetrics {
   const accountBalances = computeAccountBalances(
     profile.accounts,
@@ -126,43 +291,43 @@ export function computeDashboardMetrics(
       (netWorthAccounts + totalAssets + lentOutstanding - borrowedOutstanding) * 100
     ) / 100;
 
+  const refDateIso =
+    referenceDateOrMonthKey.length === 7
+      ? `${referenceDateOrMonthKey}-01`
+      : referenceDateOrMonthKey;
+  const activeBounds = resolveExpensePeriodBounds(
+    profile.preferences,
+    refDateIso,
+    0
+  );
+
   let monthIncome = 0;
   let monthExpense = 0;
   let monthTransactionCount = 0;
-  const monthBuckets = new Map<string, { income: number; expense: number }>();
 
   for (const tx of profile.transactions) {
-    const mKey = tx.date.slice(0, 7);
-    if (mKey.length === 7) {
-      const bucket = monthBuckets.get(mKey) ?? { income: 0, expense: 0 };
-      if (tx.type === 'income') bucket.income += tx.amount;
-      if (tx.type === 'expense') bucket.expense += tx.amount;
-      monthBuckets.set(mKey, bucket);
-    }
-    if (currentMonthKey && tx.date.startsWith(currentMonthKey)) {
+    if (tx.date >= activeBounds.startDate && tx.date <= activeBounds.endDate) {
       monthTransactionCount += 1;
       if (tx.type === 'income') monthIncome += tx.amount;
       if (tx.type === 'expense') monthExpense += tx.amount;
     }
   }
 
-  const monthKeys = Array.from(monthBuckets.keys()).sort();
-  if (currentMonthKey && !monthBuckets.has(currentMonthKey)) {
-    monthKeys.push(currentMonthKey);
-    monthKeys.sort();
-  }
-  const monthlySeries = monthKeys.slice(-6).map((key) => {
-    const bucket = monthBuckets.get(key) ?? { income: 0, expense: 0 };
-    const [y, m] = key.split('-').map(Number);
-    const label =
-      y && m
-        ? new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short' })
-        : key;
+  const monthlySeries = [-5, -4, -3, -2, -1, 0].map((offset) => {
+    const b = resolveExpensePeriodBounds(profile.preferences, refDateIso, offset);
+    let inc = 0;
+    let exp = 0;
+    for (const tx of profile.transactions) {
+      if (tx.date >= b.startDate && tx.date <= b.endDate) {
+        if (tx.type === 'income') inc += tx.amount;
+        if (tx.type === 'expense') exp += tx.amount;
+      }
+    }
     return {
-      monthKey: key,
-      label,
-      income: Math.round(bucket.income * 100) / 100,
-      expense: Math.round(bucket.expense * 100) / 100,
+      monthKey: `${b.startDate}_${offset}`,
+      label: b.shortLabel,
+      income: Math.round(inc * 100) / 100,
+      expense: Math.round(exp * 100) / 100,
     };
   });
 
@@ -173,6 +338,10 @@ export function computeDashboardMetrics(
     lentOutstanding,
     borrowedOutstanding,
     netWorth,
+    periodLabel: activeBounds.label,
+    periodStart: activeBounds.startDate,
+    periodEnd: activeBounds.endDate,
+    periodMode: activeBounds.mode,
     monthIncome: Math.round(monthIncome * 100) / 100,
     monthExpense: Math.round(monthExpense * 100) / 100,
     monthNetCashflow: Math.round((monthIncome - monthExpense) * 100) / 100,
@@ -302,7 +471,15 @@ export function advanceRecurrenceDate(
 function getPeriodBounds(
   period: BudgetPeriod,
   referenceIso: string,
-  preferences: Pick<ProfilePreferences, 'weekStartsOn' | 'monthStartsOn'>,
+  preferences: Pick<
+    ProfilePreferences,
+    | 'weekStartsOn'
+    | 'monthStartsOn'
+    | 'periodMode'
+    | 'cycleEndInclusive'
+    | 'customPeriodStart'
+    | 'customPeriodEnd'
+  >,
   customStart?: string,
   customEnd?: string
 ) {
@@ -325,17 +502,11 @@ function getPeriodBounds(
     const y = ref.getFullYear();
     return { start: `${y}-01-01`, end: `${y}-12-31`, label: `${y}` };
   }
-  const startDay = Math.min(28, Math.max(1, preferences.monthStartsOn || 1));
-  const cycleStart =
-    ref.getDate() >= startDay
-      ? new Date(ref.getFullYear(), ref.getMonth(), startDay)
-      : new Date(ref.getFullYear(), ref.getMonth() - 1, startDay);
-  const nextCycle = new Date(cycleStart.getFullYear(), cycleStart.getMonth() + 1, startDay);
-  const cycleEnd = new Date(nextCycle.getFullYear(), nextCycle.getMonth(), nextCycle.getDate() - 1);
+  const resolved = resolveExpensePeriodBounds(preferences, referenceIso, 0);
   return {
-    start: toIsoDate(cycleStart),
-    end: toIsoDate(cycleEnd),
-    label: cycleStart.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+    start: resolved.startDate,
+    end: resolved.endDate,
+    label: resolved.label,
   };
 }
 
@@ -357,7 +528,13 @@ export function evaluateBudgetProgress(
   referenceIso: string,
   preferences: Pick<
     ProfilePreferences,
-    'weekStartsOn' | 'monthStartsOn' | 'budgetWarningThreshold'
+    | 'weekStartsOn'
+    | 'monthStartsOn'
+    | 'periodMode'
+    | 'cycleEndInclusive'
+    | 'customPeriodStart'
+    | 'customPeriodEnd'
+    | 'budgetWarningThreshold'
   >
 ): BudgetEvaluation {
   const bounds = getPeriodBounds(
@@ -420,7 +597,7 @@ export function evaluateGoalProgress(goal: SavingsGoal, referenceIso: string) {
 
 export function computeCategorySpending(
   data: FinanceProfileData,
-  monthKey?: string
+  monthKeyOrBounds?: string | { startDate: string; endDate: string }
 ): {
   category: FinanceCategory;
   total: number;
@@ -432,7 +609,16 @@ export function computeCategorySpending(
 
   for (const tx of data.transactions) {
     if (tx.type !== 'expense') continue;
-    if (monthKey && !tx.date.startsWith(monthKey)) continue;
+    if (typeof monthKeyOrBounds === 'string') {
+      if (monthKeyOrBounds && !tx.date.startsWith(monthKeyOrBounds)) continue;
+    } else if (monthKeyOrBounds) {
+      if (
+        tx.date < monthKeyOrBounds.startDate ||
+        tx.date > monthKeyOrBounds.endDate
+      ) {
+        continue;
+      }
+    }
     const prev = map.get(tx.categoryId) ?? { total: 0, count: 0 };
     map.set(tx.categoryId, { total: prev.total + tx.amount, count: prev.count + 1 });
     grandTotal += tx.amount;

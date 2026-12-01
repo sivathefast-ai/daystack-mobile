@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { formatLocalDate } from '@/lib/format';
+import { formatLocalDate, getTodayIsoDate } from '@/lib/format';
 import { useDaystackTheme } from '@/theme/ThemeProvider';
 import { Palette, Radius, Space } from '@/theme/tokens';
 import type {
@@ -17,6 +17,7 @@ import {
   formatMoney,
   groupTransactionsByDate,
   resolveCategory,
+  resolveExpensePeriodBounds,
 } from '../utils/finance';
 import { FinanceIcon } from './FinanceIcon';
 
@@ -35,6 +36,13 @@ export function TransactionsSection({
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
+  const [currentPeriodOnly, setCurrentPeriodOnly] = useState(false);
+
+  const todayIso = getTodayIsoDate();
+  const periodBounds = useMemo(
+    () => resolveExpensePeriodBounds(data.preferences, todayIso, 0),
+    [data.preferences, todayIso]
+  );
 
   const { currency, privacyMode } = data.preferences;
   const accountMap = useMemo(
@@ -45,6 +53,12 @@ export function TransactionsSection({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.transactions.filter((tx) => {
+      if (
+        currentPeriodOnly &&
+        (tx.date < periodBounds.startDate || tx.date > periodBounds.endDate)
+      ) {
+        return false;
+      }
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
       if (
         accountFilter !== 'all' &&
@@ -61,7 +75,15 @@ export function TransactionsSection({
         (tx.notes ?? '').toLowerCase().includes(q)
       );
     });
-  }, [data.transactions, data.categories, search, typeFilter, accountFilter]);
+  }, [
+    data.transactions,
+    data.categories,
+    search,
+    typeFilter,
+    accountFilter,
+    currentPeriodOnly,
+    periodBounds,
+  ]);
 
   const groups = useMemo(() => groupTransactionsByDate(filtered), [filtered]);
 
@@ -91,6 +113,35 @@ export function TransactionsSection({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipRow}
         >
+          <Pressable
+            onPress={() => setCurrentPeriodOnly((v) => !v)}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: currentPeriodOnly
+                  ? theme.utility.indigo.bg
+                  : theme.bgSecondary,
+                borderColor: currentPeriodOnly
+                  ? theme.utility.indigo.border
+                  : theme.borderSecondary,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                {
+                  color: currentPeriodOnly
+                    ? theme.utility.indigo.text
+                    : theme.textSecondary,
+                },
+              ]}
+            >
+              {currentPeriodOnly
+                ? `Period: ${periodBounds.label}`
+                : `Period (${periodBounds.shortLabel})`}
+            </Text>
+          </Pressable>
           {(['all', 'expense', 'income', 'transfer'] as const).map((t) => {
             const active = typeFilter === t;
             return (

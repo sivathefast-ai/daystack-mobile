@@ -86,6 +86,25 @@ export function OverviewSection({
 
   return (
     <View style={styles.root}>
+      {/* Active Cycle Banner */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: Space.sm,
+        }}
+      >
+        <Badge
+          label={`Period: ${metrics.periodLabel}`}
+          color={metrics.periodMode === 'calendar' ? 'gray' : 'brand'}
+          size="sm"
+        />
+        <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+          {metrics.monthTransactionCount} txns · Change in Settings
+        </Text>
+      </View>
+
       {/* KPI 2x2 Grid */}
       <View style={styles.kpiGrid}>
         <MetricCard
@@ -104,14 +123,14 @@ export function OverviewSection({
         />
         <MetricCard
           style={styles.kpiItem}
-          label="Month Income"
+          label={metrics.periodMode === 'calendar' ? 'Month Income' : 'Period Income'}
           value={formatMoney(metrics.monthIncome, currency, privacyMode, true)}
           supportingText={`Net: ${metrics.monthNetCashflow >= 0 ? '+' : ''}${formatMoney(metrics.monthNetCashflow, currency, privacyMode, true)}`}
           icon={<ArrowDownLeft size={16} color={theme.fgSuccessPrimary} />}
         />
         <MetricCard
           style={styles.kpiItem}
-          label="Month Expense"
+          label={metrics.periodMode === 'calendar' ? 'Month Expense' : 'Period Expense'}
           value={formatMoney(metrics.monthExpense, currency, privacyMode, true)}
           supportingText={`Target: ${formatMoney(monthlyBudget, currency, privacyMode, true)}`}
           icon={<ArrowUpRight size={16} color={theme.fgErrorPrimary} />}
@@ -208,7 +227,7 @@ export function OverviewSection({
               Income vs. Expense
             </Text>
             <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-              Recent monthly cashflow comparison
+              Recent 6-period cashflow comparison
             </Text>
           </View>
           <TrendingUp size={18} color={theme.fgQuaternary} />
