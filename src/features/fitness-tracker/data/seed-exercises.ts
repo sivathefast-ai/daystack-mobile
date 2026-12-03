@@ -22,6 +22,7 @@ const SEED_CREATED_AT = '2026-01-01T00:00:00.000Z';
 
 const RAW_EXERCISES: SeedExerciseSpec[] = [
   { id: 'ex-bench-press-bb', name: 'Barbell Bench Press', primaryMuscle: 'Chest', secondaryMuscles: ['Shoulders', 'Triceps'], equipment: 'Barbell', trackingType: 'weight_reps' },
+  { id: 'ex-incline-bench-bb', name: 'Incline Barbell Bench Press', primaryMuscle: 'Chest', secondaryMuscles: ['Shoulders', 'Triceps'], equipment: 'Barbell', trackingType: 'weight_reps' },
   { id: 'ex-incline-bench-db', name: 'Incline Dumbbell Press', primaryMuscle: 'Chest', secondaryMuscles: ['Shoulders', 'Triceps'], equipment: 'Dumbbell', trackingType: 'weight_reps' },
   { id: 'ex-flat-press-db', name: 'Flat Dumbbell Bench Press', primaryMuscle: 'Chest', secondaryMuscles: ['Shoulders', 'Triceps'], equipment: 'Dumbbell', trackingType: 'weight_reps' },
   { id: 'ex-cable-fly', name: 'Cable Chest Fly', primaryMuscle: 'Chest', secondaryMuscles: ['Shoulders'], equipment: 'Cable', trackingType: 'weight_reps' },

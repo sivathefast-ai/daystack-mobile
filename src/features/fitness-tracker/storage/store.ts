@@ -1157,8 +1157,8 @@ function resolveMuscleGroupFromSmart(
 function inferEquipmentFromName(name: string): EquipmentType {
   const lower = name.toLowerCase();
   if (/(cable|rope|pulldown|pushdown|cuff)/.test(lower)) return 'Cable';
-  if (/(barbell|ez-bar|ez bar)/.test(lower)) return 'Barbell';
-  if (/(dumbbell|db\b)/.test(lower)) return 'Dumbbell';
+  if (/(barbell|\bbb\b|ez-?bar)/.test(lower)) return 'Barbell';
+  if (/(dumbbell|\bdb\b)/.test(lower)) return 'Dumbbell';
   if (/(machine|seal\s*row|hack|leg\s*press|leg\s*extension|leg\s*curl)/.test(lower))
     return 'Machine';
   if (/(kettlebell|kb\b)/.test(lower)) return 'Kettlebell';
@@ -1174,6 +1174,25 @@ function inferEquipmentFromName(name: string): EquipmentType {
 }
 
 const EXERCISE_NAME_ALIASES: Record<string, string> = {
+  'bench press': 'ex-bench-press-bb',
+  'incline barbell bench press': 'ex-incline-bench-bb',
+  'incline barbell press': 'ex-incline-bench-bb',
+  'incline bench press': 'ex-incline-bench-bb',
+  'incline dumbbell bench press': 'ex-incline-bench-db',
+  'incline db press': 'ex-incline-bench-db',
+  'dumbbell bench press': 'ex-flat-press-db',
+  'db bench press': 'ex-flat-press-db',
+  'barbell rdl': 'ex-rdl-bb',
+  'barbell romanian deadlift': 'ex-rdl-bb',
+  'romanian deadlift barbell': 'ex-rdl-bb',
+  'dumbbell rdl': 'ex-rdl-db',
+  'db rdl': 'ex-rdl-db',
+  'dumbbell romanian deadlift': 'ex-rdl-db',
+  'romanian deadlift dumbbell': 'ex-rdl-db',
+  'overhead press': 'ex-ohp-bb',
+  ohp: 'ex-ohp-bb',
+  'dumbbell shoulder press': 'ex-seated-ohp-db',
+  'db shoulder press': 'ex-seated-ohp-db',
   dip: 'ex-dips',
   dips: 'ex-dips',
   pushup: 'ex-pushups',
@@ -1204,7 +1223,12 @@ function matchExistingExerciseExactOrNear(
   exercises: Exercise[],
   queryName: string
 ): Exercise | null {
-  const clean = (s: string) =>
+  const cleanFull = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const cleanNoParen = (s: string) =>
     s
       .toLowerCase()
       .replace(/\([^)]*\)/g, '')
@@ -1212,12 +1236,35 @@ function matchExistingExerciseExactOrNear(
       .trim();
 
   const qRaw = queryName.trim().toLowerCase();
-  const qBase = clean(queryName);
   const exact = exercises.find((e) => e.name.toLowerCase() === qRaw);
   if (exact) return exact;
 
+  const queryEquip = inferEquipmentFromName(queryName);
+  const qFull = cleanFull(queryName);
+  const qBase = cleanNoParen(queryName);
+
+  const equipCompatible = (e: Exercise) =>
+    queryEquip === 'Other' || e.equipment === queryEquip;
+
+  const fullMatch = exercises.find((e) => {
+    if (!equipCompatible(e)) return false;
+    const eFull = cleanFull(e.name);
+    return eFull === qFull || eFull === `${qFull}s` || `${eFull}s` === qFull;
+  });
+  if (fullMatch) return fullMatch;
+
   const baseExact = exercises.find((e) => {
-    const eBase = clean(e.name);
+    if (!equipCompatible(e)) return false;
+    // Never strip parenthetical equipment (e.g. "(Barbell)" vs "(Dumbbell)") unless query matches that equipment
+    if (
+      /\((barbell|dumbbell|cable|machine|kettlebell|bodyweight)\)/i.test(
+        e.name
+      ) &&
+      queryEquip === 'Other'
+    ) {
+      return false;
+    }
+    const eBase = cleanNoParen(e.name);
     return (
       eBase === qBase ||
       eBase === `${qBase}s` ||
@@ -1226,10 +1273,11 @@ function matchExistingExerciseExactOrNear(
   });
   if (baseExact) return baseExact;
 
-  const aliasId = EXERCISE_NAME_ALIASES[qBase];
+  const aliasId =
+    EXERCISE_NAME_ALIASES[qFull] ?? EXERCISE_NAME_ALIASES[qBase];
   if (aliasId) {
     const aliased = exercises.find((e) => e.id === aliasId);
-    if (aliased) return aliased;
+    if (aliased && equipCompatible(aliased)) return aliased;
   }
 
   return null;
