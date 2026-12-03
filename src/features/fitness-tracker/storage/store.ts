@@ -41,6 +41,7 @@ import {
   computeWorkoutMetrics,
   detectWorkoutPRs,
   getPreviousExerciseSets,
+  recomputeWorkoutPRsFrom,
 } from '../utils/fitness';
 
 const BASE_STORAGE_KEY = 'utility-hub:fitness-root-v1';
@@ -644,17 +645,35 @@ export function finishActiveWorkout(options: {
     });
   }
 
+  const hasLaterWorkouts =
+    Number.isFinite(completedMs) &&
+    clientData.workouts.some(
+      (w) => new Date(w.completedAt ?? w.startedAt).getTime() >= completedMs
+    );
+
+  const nextWorkouts = hasLaterWorkouts
+    ? recomputeWorkoutPRsFrom(
+        [savedSession, ...clientData.workouts],
+        completedMs,
+        exercisesMap,
+        clientData.preferences
+      )
+    : [savedSession, ...clientData.workouts].sort((a, b) =>
+        (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+      );
+
+  const finalSaved =
+    nextWorkouts.find((w) => w.id === savedSession.id) ?? savedSession;
+
   void persistState({
     ...clientData,
-    workouts: [savedSession, ...clientData.workouts].sort((a, b) =>
-      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
-    ),
+    workouts: nextWorkouts,
     routines: updatedRoutines,
     activeWorkout: null,
     nextSplitSlotIndex: null,
   });
 
-  return { savedSession, prs };
+  return { savedSession: finalSaved, prs: finalSaved.prsAchieved };
 }
 
 export function updateWorkoutSession(
@@ -662,33 +681,31 @@ export function updateWorkoutSession(
   updater: (session: WorkoutSession) => WorkoutSession
 ) {
   const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
-  const nextWorkouts = clientData.workouts
-    .map((w) => {
-      if (w.id !== workoutId) return w;
-      const next = updater(w);
-      const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
-        next.exercises,
-        exercisesMap
-      );
-      const otherWorkouts = clientData.workouts.filter((o) => o.id !== w.id);
-      const prs = detectWorkoutPRs(
-        next.id,
-        next.exercises,
-        otherWorkouts,
-        exercisesMap,
-        clientData.preferences,
-        next.completedAt ?? next.startedAt
-      );
-      return {
-        ...next,
-        totalVolume,
-        completedSetsCount,
-        prsAchieved: prs,
-      };
-    })
-    .sort((a, b) =>
-      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+  let minAffectedMs = Number.POSITIVE_INFINITY;
+  const updatedList = clientData.workouts.map((w) => {
+    if (w.id !== workoutId) return w;
+    const oldMs = new Date(w.completedAt ?? w.startedAt).getTime();
+    const next = updater(w);
+    const newMs = new Date(next.completedAt ?? next.startedAt).getTime();
+    if (Number.isFinite(oldMs)) minAffectedMs = Math.min(minAffectedMs, oldMs);
+    if (Number.isFinite(newMs)) minAffectedMs = Math.min(minAffectedMs, newMs);
+    const { totalVolume, completedSetsCount } = computeWorkoutMetrics(
+      next.exercises,
+      exercisesMap
     );
+    return {
+      ...next,
+      totalVolume,
+      completedSetsCount,
+    };
+  });
+
+  const nextWorkouts = recomputeWorkoutPRsFrom(
+    updatedList,
+    minAffectedMs,
+    exercisesMap,
+    clientData.preferences
+  );
   void persistState({
     ...clientData,
     workouts: nextWorkouts,
@@ -696,9 +713,20 @@ export function updateWorkoutSession(
 }
 
 export function deleteWorkoutSession(workoutId: string) {
+  const target = clientData.workouts.find((w) => w.id === workoutId);
+  const remaining = clientData.workouts.filter((w) => w.id !== workoutId);
+  if (!target) return;
+  const deletedMs = new Date(target.completedAt ?? target.startedAt).getTime();
+  const exercisesMap = new Map(clientData.exercises.map((e) => [e.id, e]));
+  const nextWorkouts = recomputeWorkoutPRsFrom(
+    remaining,
+    deletedMs,
+    exercisesMap,
+    clientData.preferences
+  );
   void persistState({
     ...clientData,
-    workouts: clientData.workouts.filter((w) => w.id !== workoutId),
+    workouts: nextWorkouts,
   });
 }
 
@@ -1482,12 +1510,26 @@ export function saveSmartWorkoutBatch(input: {
     completedSetsCount,
     prsAchieved: prs,
   };
+  const hasLaterWorkouts =
+    Number.isFinite(completedMs) &&
+    clientData.workouts.some(
+      (w) => new Date(w.completedAt ?? w.startedAt).getTime() >= completedMs
+    );
+  const nextWorkouts = hasLaterWorkouts
+    ? recomputeWorkoutPRsFrom(
+        [completedSession, ...clientData.workouts],
+        completedMs,
+        exercisesMap,
+        prefs
+      )
+    : [completedSession, ...clientData.workouts].sort((a, b) =>
+        (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+      );
+
   void persistState({
     ...clientData,
     exercises: nextExercisesList,
-    workouts: [completedSession, ...clientData.workouts].sort((a, b) =>
-      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
-    ),
+    workouts: nextWorkouts,
   });
   return {
     mode: 'completed',

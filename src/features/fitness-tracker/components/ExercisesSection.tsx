@@ -34,6 +34,7 @@ import {
   type MuscleGroup,
 } from '../types/fitness';
 import {
+  formatDurationClock,
   getExerciseHistoricalBests,
   getExerciseProgressionHistory,
 } from '../utils/fitness';
@@ -263,42 +264,130 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
               </View>
 
               <View style={styles.rowGap}>
-                <View
-                  style={[
-                    styles.prBox,
-                    {
-                      backgroundColor: theme.bgSecondary,
-                      borderColor: theme.borderSecondary,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                    Heaviest
-                  </Text>
-                  <Text style={[styles.prVal, { color: theme.textPrimary }]}>
-                    {selectedStats.bests.heaviestWeight > 0
-                      ? `${selectedStats.bests.heaviestWeight} ${data.preferences.weightUnit}`
-                      : '—'}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.prBox,
-                    {
-                      backgroundColor: theme.bgSecondary,
-                      borderColor: theme.borderSecondary,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                    Best 1RM
-                  </Text>
-                  <Text style={[styles.prVal, { color: theme.fgBrandPrimary }]}>
-                    {selectedStats.bests.best1RM > 0
-                      ? `${selectedStats.bests.best1RM} ${data.preferences.weightUnit}`
-                      : '—'}
-                  </Text>
-                </View>
+                {selectedEx.trackingType === 'duration' ? (
+                  <View
+                    style={[
+                      styles.prBox,
+                      {
+                        backgroundColor: theme.bgSecondary,
+                        borderColor: theme.borderSecondary,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                      Longest Hold
+                    </Text>
+                    <Text style={[styles.prVal, { color: theme.fgBrandPrimary }]}>
+                      {selectedStats.bests.longestDurationSec > 0
+                        ? formatDurationClock(
+                            selectedStats.bests.longestDurationSec
+                          )
+                        : '—'}
+                    </Text>
+                  </View>
+                ) : selectedEx.trackingType === 'distance_time' ? (
+                  <>
+                    <View
+                      style={[
+                        styles.prBox,
+                        {
+                          backgroundColor: theme.bgSecondary,
+                          borderColor: theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                        Longest Dist
+                      </Text>
+                      <Text style={[styles.prVal, { color: theme.textPrimary }]}>
+                        {selectedStats.bests.longestDistance > 0
+                          ? `${selectedStats.bests.longestDistance} ${data.preferences.distanceUnit}`
+                          : '—'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.prBox,
+                        {
+                          backgroundColor: theme.bgSecondary,
+                          borderColor: theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                        Longest Time
+                      </Text>
+                      <Text style={[styles.prVal, { color: theme.fgBrandPrimary }]}>
+                        {selectedStats.bests.longestDurationSec > 0
+                          ? formatDurationClock(
+                              selectedStats.bests.longestDurationSec
+                            )
+                          : '—'}
+                      </Text>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View
+                      style={[
+                        styles.prBox,
+                        {
+                          backgroundColor: theme.bgSecondary,
+                          borderColor: theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                        Heaviest
+                      </Text>
+                      <Text style={[styles.prVal, { color: theme.textPrimary }]}>
+                        {selectedStats.bests.heaviestWeight > 0
+                          ? `${selectedStats.bests.heaviestWeight} ${data.preferences.weightUnit}`
+                          : '—'}
+                      </Text>
+                    </View>
+                    {selectedStats.bests.mostBwReps > 0 ? (
+                      <View
+                        style={[
+                          styles.prBox,
+                          {
+                            backgroundColor: theme.bgSecondary,
+                            borderColor: theme.borderSecondary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.tinyText, { color: theme.textTertiary }]}
+                        >
+                          Most Reps (BW)
+                        </Text>
+                        <Text
+                          style={[styles.prVal, { color: theme.fgBrandPrimary }]}
+                        >
+                          {selectedStats.bests.mostBwReps} reps
+                        </Text>
+                      </View>
+                    ) : null}
+                    <View
+                      style={[
+                        styles.prBox,
+                        {
+                          backgroundColor: theme.bgSecondary,
+                          borderColor: theme.borderSecondary,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
+                        Best 1RM
+                      </Text>
+                      <Text style={[styles.prVal, { color: theme.fgBrandPrimary }]}>
+                        {selectedStats.bests.best1RM > 0
+                          ? `${selectedStats.bests.best1RM} ${data.preferences.weightUnit}`
+                          : '—'}
+                      </Text>
+                    </View>
+                  </>
+                )}
               </View>
 
               <View style={{ gap: 6 }}>
@@ -338,7 +427,15 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
                             { color: theme.fgBrandPrimary, fontWeight: '700' },
                           ]}
                         >
-                          Max {pt.maxWeight} {data.preferences.weightUnit}
+                          {selectedEx.trackingType === 'duration'
+                            ? formatDurationClock(pt.maxDurationSec)
+                            : selectedEx.trackingType === 'distance_time'
+                              ? `${pt.maxDistance} ${data.preferences.distanceUnit}`
+                              : pt.maxWeight > 0
+                                ? `Max ${pt.maxWeight} ${data.preferences.weightUnit}`
+                                : pt.maxBwReps > 0
+                                  ? `BW × ${pt.maxBwReps} reps`
+                                  : '—'}
                         </Text>
                       </View>
                     ))

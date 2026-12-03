@@ -119,6 +119,7 @@ export type PRKind =
   | 'best_1rm'
   | 'best_set_volume'
   | 'best_session_volume'
+  | 'most_reps'
   | 'longest_duration'
   | 'longest_distance';
 

@@ -159,8 +159,72 @@ export interface ExerciseBestMetrics {
   best1RM: number;
   bestSetVolume: number;
   bestSessionVolume: number;
+  mostBwReps: number;
   longestDurationSec: number;
   longestDistance: number;
+}
+
+interface SessionExerciseMetrics {
+  maxWeight: number;
+  max1RM: number;
+  maxSetVol: number;
+  totalSessVol: number;
+  maxBwReps: number;
+  maxDur: number;
+  maxDist: number;
+}
+
+function accumulateExerciseSessionMetrics(
+  logs: WorkoutExerciseLog[],
+  trackingType: ExerciseTrackingType
+): SessionExerciseMetrics {
+  let maxWeight = 0;
+  let max1RM = 0;
+  let maxSetVol = 0;
+  let totalSessVol = 0;
+  let maxBwReps = 0;
+  let maxDur = 0;
+  let maxDist = 0;
+
+  for (const log of logs) {
+    for (const s of log.sets) {
+      if (!s.completed || s.type === 'warmup') continue;
+      const w = s.weight ?? 0;
+      const r = s.reps ?? 0;
+      const sv = computeSetVolume(s, trackingType);
+      totalSessVol += sv;
+
+      if (
+        trackingType === 'weight_reps' ||
+        trackingType === 'bodyweight_assisted'
+      ) {
+        if (w > maxWeight) maxWeight = w;
+        if (w > 0 && r > 0) {
+          const e1rm = calculateEstimated1RM(w, r);
+          if (e1rm > max1RM) max1RM = e1rm;
+        }
+        if (sv > maxSetVol) maxSetVol = sv;
+        const isBwSet =
+          Boolean(log.isBodyweight) ||
+          (trackingType === 'bodyweight_assisted' && w === 0);
+        if (isBwSet && r > maxBwReps) {
+          maxBwReps = r;
+        }
+      }
+      if ((s.durationSec ?? 0) > maxDur) maxDur = s.durationSec ?? 0;
+      if ((s.distance ?? 0) > maxDist) maxDist = s.distance ?? 0;
+    }
+  }
+
+  return {
+    maxWeight,
+    max1RM,
+    maxSetVol,
+    totalSessVol,
+    maxBwReps,
+    maxDur,
+    maxDist,
+  };
 }
 
 export function getExerciseHistoricalBests(
@@ -173,43 +237,25 @@ export function getExerciseHistoricalBests(
     best1RM: 0,
     bestSetVolume: 0,
     bestSessionVolume: 0,
+    mostBwReps: 0,
     longestDurationSec: 0,
     longestDistance: 0,
   };
 
   for (const wo of workouts) {
-    let sessionVol = 0;
-    for (const exLog of wo.exercises) {
-      if (exLog.exerciseId !== exerciseId) continue;
-      for (const s of exLog.sets) {
-        if (!s.completed || s.type === 'warmup') continue;
-        const w = s.weight ?? 0;
-        const r = s.reps ?? 0;
-        const setVol = computeSetVolume(s, trackingType);
-        sessionVol += setVol;
+    const matchingLogs = wo.exercises.filter((e) => e.exerciseId === exerciseId);
+    if (matchingLogs.length === 0) continue;
+    const m = accumulateExerciseSessionMetrics(matchingLogs, trackingType);
 
-        if (
-          trackingType === 'weight_reps' ||
-          trackingType === 'bodyweight_assisted'
-        ) {
-          if (w > best.heaviestWeight) best.heaviestWeight = w;
-          if (w > 0 && r > 0) {
-            const est1rm = calculateEstimated1RM(w, r);
-            if (est1rm > best.best1RM) best.best1RM = est1rm;
-          }
-          if (setVol > best.bestSetVolume) best.bestSetVolume = setVol;
-        }
-        if (s.durationSec && s.durationSec > best.longestDurationSec) {
-          best.longestDurationSec = s.durationSec;
-        }
-        if (s.distance && s.distance > best.longestDistance) {
-          best.longestDistance = s.distance;
-        }
-      }
+    if (m.maxWeight > best.heaviestWeight) best.heaviestWeight = m.maxWeight;
+    if (m.max1RM > best.best1RM) best.best1RM = m.max1RM;
+    if (m.maxSetVol > best.bestSetVolume) best.bestSetVolume = m.maxSetVol;
+    if (m.totalSessVol > best.bestSessionVolume) {
+      best.bestSessionVolume = m.totalSessVol;
     }
-    if (sessionVol > best.bestSessionVolume) {
-      best.bestSessionVolume = sessionVol;
-    }
+    if (m.maxBwReps > best.mostBwReps) best.mostBwReps = m.maxBwReps;
+    if (m.maxDur > best.longestDurationSec) best.longestDurationSec = m.maxDur;
+    if (m.maxDist > best.longestDistance) best.longestDistance = m.maxDist;
   }
 
   return best;
@@ -230,7 +276,8 @@ export function detectWorkoutPRs(
     ? previousWorkouts.filter((w) => {
         if (w.id === workoutId) return false;
         const t = new Date(w.completedAt ?? w.startedAt).getTime();
-        return Number.isFinite(t) && t < achievedMs;
+        if (!Number.isFinite(t)) return false;
+        return t < achievedMs || (t === achievedMs && w.id.localeCompare(workoutId) < 0);
       })
     : previousWorkouts.filter((w) => w.id !== workoutId);
 
@@ -250,30 +297,7 @@ export function detectWorkoutPRs(
     const matchingLogs = exercisesLogs.filter(
       (l) => l.exerciseId === log.exerciseId
     );
-    let maxWeight = 0;
-    let max1RM = 0;
-    let maxSetVol = 0;
-    let totalSessVol = 0;
-    let maxDur = 0;
-    let maxDist = 0;
-
-    for (const m of matchingLogs) {
-      for (const s of m.sets) {
-        if (!s.completed || s.type === 'warmup') continue;
-        const w = s.weight ?? 0;
-        const r = s.reps ?? 0;
-        const sv = computeSetVolume(s, trackingType);
-        totalSessVol += sv;
-        if (w > maxWeight) maxWeight = w;
-        if (w > 0 && r > 0) {
-          const e1rm = calculateEstimated1RM(w, r);
-          if (e1rm > max1RM) max1RM = e1rm;
-        }
-        if (sv > maxSetVol) maxSetVol = sv;
-        if ((s.durationSec ?? 0) > maxDur) maxDur = s.durationSec ?? 0;
-        if ((s.distance ?? 0) > maxDist) maxDist = s.distance ?? 0;
-      }
-    }
+    const cur = accumulateExerciseSessionMetrics(matchingLogs, trackingType);
 
     const pushPr = (
       kind: PRKind,
@@ -281,15 +305,17 @@ export function detectWorkoutPRs(
       prev: number,
       unitLabel: string
     ) => {
-      if (value <= 0 || value <= prev) return;
+      const roundedVal = Math.round(value * 10) / 10;
+      const roundedPrev = Math.round(prev * 10) / 10;
+      if (roundedVal <= 0 || roundedVal <= roundedPrev) return;
       prs.push({
         id: `pr-${workoutId}-${log.exerciseId}-${kind}`,
         workoutId,
         exerciseId: log.exerciseId,
         exerciseName: exercise.name,
         kind,
-        value: Math.round(value * 10) / 10,
-        previousBest: prev > 0 ? Math.round(prev * 10) / 10 : undefined,
+        value: roundedVal,
+        previousBest: roundedPrev > 0 ? roundedPrev : undefined,
         unitLabel,
         achievedAt,
       });
@@ -301,26 +327,32 @@ export function detectWorkoutPRs(
     ) {
       pushPr(
         'heaviest_weight',
-        maxWeight,
+        cur.maxWeight,
         hist.heaviestWeight,
         prefs.weightUnit
       );
-      pushPr('best_1rm', max1RM, hist.best1RM, prefs.weightUnit);
-      pushPr('best_set_volume', maxSetVol, hist.bestSetVolume, prefs.weightUnit);
+      pushPr('best_1rm', cur.max1RM, hist.best1RM, prefs.weightUnit);
+      pushPr(
+        'best_set_volume',
+        cur.maxSetVol,
+        hist.bestSetVolume,
+        prefs.weightUnit
+      );
       pushPr(
         'best_session_volume',
-        totalSessVol,
+        cur.totalSessVol,
         hist.bestSessionVolume,
         prefs.weightUnit
       );
+      pushPr('most_reps', cur.maxBwReps, hist.mostBwReps, 'reps');
     }
     if (trackingType === 'duration' || trackingType === 'distance_time') {
-      pushPr('longest_duration', maxDur, hist.longestDurationSec, 'sec');
+      pushPr('longest_duration', cur.maxDur, hist.longestDurationSec, 'sec');
     }
     if (trackingType === 'distance_time') {
       pushPr(
         'longest_distance',
-        maxDist,
+        cur.maxDist,
         hist.longestDistance,
         prefs.distanceUnit
       );
@@ -328,6 +360,41 @@ export function detectWorkoutPRs(
   }
 
   return prs;
+}
+
+export function recomputeWorkoutPRsFrom(
+  workouts: WorkoutSession[],
+  fromTimestampMs: number,
+  exercisesMap: Map<string, Exercise>,
+  prefs: FitnessPreferences
+): WorkoutSession[] {
+  const sortedAsc = [...workouts].sort((a, b) => {
+    const ta = new Date(a.completedAt ?? a.startedAt).getTime();
+    const tb = new Date(b.completedAt ?? b.startedAt).getTime();
+    if (ta !== tb) return ta - tb;
+    return a.id.localeCompare(b.id);
+  });
+
+  const updatedAsc = sortedAsc.map((w, idx) => {
+    const wt = new Date(w.completedAt ?? w.startedAt).getTime();
+    if (Number.isFinite(fromTimestampMs) && wt < fromTimestampMs) {
+      return w;
+    }
+    const prior = sortedAsc.slice(0, idx);
+    const prs = detectWorkoutPRs(
+      w.id,
+      w.exercises,
+      prior,
+      exercisesMap,
+      prefs,
+      w.completedAt ?? w.startedAt
+    );
+    return { ...w, prsAchieved: prs };
+  });
+
+  return updatedAsc.sort((a, b) =>
+    (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
+  );
 }
 
 export function toLocalDateKey(dateInput: Date | string): string {
@@ -856,6 +923,7 @@ export interface ExerciseSessionHistoryPoint {
   maxWeight: number;
   best1RM: number;
   sessionVolume: number;
+  maxBwReps: number;
   maxDurationSec: number;
   maxDistance: number;
 }
@@ -872,38 +940,14 @@ export function getExerciseProgressionHistory(
     if (matchingLogs.length === 0) continue;
 
     const allSets: LoggedSet[] = [];
-    let maxWeight = 0;
-    let best1RM = 0;
-    let sessionVolume = 0;
-    let maxDurationSec = 0;
-    let maxDistance = 0;
-
     for (const log of matchingLogs) {
       for (const s of log.sets) {
-        if (!s.completed) continue;
-        allSets.push(s);
-        if (s.type === 'warmup') continue;
-
-        const w = s.weight ?? 0;
-        const r = s.reps ?? 0;
-        const sv = computeSetVolume(s, trackingType);
-        sessionVolume += sv;
-
-        if (w > maxWeight) maxWeight = w;
-        if (w > 0 && r > 0) {
-          const e1rm = calculateEstimated1RM(w, r);
-          if (e1rm > best1RM) best1RM = e1rm;
-        }
-        if ((s.durationSec ?? 0) > maxDurationSec) {
-          maxDurationSec = s.durationSec ?? 0;
-        }
-        if ((s.distance ?? 0) > maxDistance) {
-          maxDistance = s.distance ?? 0;
-        }
+        if (s.completed) allSets.push(s);
       }
     }
-
     if (allSets.length === 0) continue;
+
+    const m = accumulateExerciseSessionMetrics(matchingLogs, trackingType);
     const achievedAt = wo.completedAt ?? wo.startedAt;
     points.push({
       workoutId: wo.id,
@@ -911,11 +955,12 @@ export function getExerciseProgressionHistory(
       dateKey: toLocalDateKey(achievedAt),
       achievedAt,
       sets: allSets,
-      maxWeight: Math.round(maxWeight * 10) / 10,
-      best1RM: Math.round(best1RM * 10) / 10,
-      sessionVolume: Math.round(sessionVolume),
-      maxDurationSec,
-      maxDistance,
+      maxWeight: Math.round(m.maxWeight * 10) / 10,
+      best1RM: Math.round(m.max1RM * 10) / 10,
+      sessionVolume: Math.round(m.totalSessVol),
+      maxBwReps: m.maxBwReps,
+      maxDurationSec: m.maxDur,
+      maxDistance: m.maxDist,
     });
   }
 
@@ -927,6 +972,7 @@ export const PR_KIND_LABELS: Record<PRKind, string> = {
   best_1rm: 'Best Est. 1RM',
   best_set_volume: 'Best Set Volume',
   best_session_volume: 'Best Session Volume',
+  most_reps: 'Most Reps',
   longest_duration: 'Longest Duration',
   longest_distance: 'Longest Distance',
 };
