@@ -46,6 +46,7 @@ import {
   formatPreviousSetSummary,
   formatVolume,
   getPreviousExerciseSets,
+  isBodyweightLog,
 } from '../utils/fitness';
 import { DecimalNumberInput } from './DecimalNumberInput';
 import { ExercisePickerModal } from './ExercisePickerModal';
@@ -107,6 +108,9 @@ export function ActiveWorkoutModal({
   const handleAddExercise = (ex: Exercise) => {
     const prevSets = getPreviousExerciseSets(data.workouts, ex.id);
     const firstSet = prevSets[0];
+    const isBwDefault =
+      ex.trackingType === 'bodyweight_assisted' &&
+      !(firstSet?.weight && firstSet.weight !== 0);
     updateActiveWorkout((cur) => ({
       ...cur,
       exercises: [
@@ -116,11 +120,12 @@ export function ActiveWorkoutModal({
           exerciseId: ex.id,
           order: cur.exercises.length,
           restSeconds: data.preferences.defaultRestSeconds,
+          isBodyweight: isBwDefault || undefined,
           sets: [
             {
               id: createFitnessId('set'),
               type: 'normal',
-              weight: firstSet?.weight,
+              weight: isBwDefault ? undefined : firstSet?.weight,
               reps: firstSet?.reps,
               durationSec: firstSet?.durationSec,
               distance: firstSet?.distance,
@@ -129,6 +134,23 @@ export function ActiveWorkoutModal({
           ],
         },
       ],
+    }));
+  };
+
+  const toggleExerciseBodyweight = (exLogId: string, nextBw: boolean) => {
+    updateActiveWorkout((cur) => ({
+      ...cur,
+      exercises: cur.exercises.map((ex) =>
+        ex.id !== exLogId
+          ? ex
+          : {
+              ...ex,
+              isBodyweight: nextBw,
+              sets: nextBw
+                ? ex.sets.map((s) => ({ ...s, weight: undefined }))
+                : ex.sets,
+            }
+      ),
     }));
   };
 
@@ -198,7 +220,7 @@ export function ActiveWorkoutModal({
             {
               id: createFitnessId('set'),
               type: 'normal',
-              weight: last?.weight,
+              weight: ex.isBodyweight ? undefined : last?.weight,
               reps: last?.reps,
               durationSec: last?.durationSec,
               distance: last?.distance,
@@ -495,6 +517,11 @@ export function ActiveWorkoutModal({
               active.exercises.map((exLog) => {
                 const ex = exercisesMap.get(exLog.exerciseId);
                 const trackingType = ex?.trackingType ?? 'weight_reps';
+                const supportsBodyweight =
+                  trackingType === 'weight_reps' ||
+                  trackingType === 'bodyweight_assisted';
+                const bwActive =
+                  supportsBodyweight && isBodyweightLog(exLog, ex);
                 const prevSets = getPreviousExerciseSets(
                   data.workouts,
                   exLog.exerciseId
@@ -534,6 +561,36 @@ export function ActiveWorkoutModal({
                           </Text>
                         </Pressable>
                       </View>
+                      {supportsBodyweight ? (
+                        <Pressable
+                          onPress={() =>
+                            toggleExerciseBodyweight(exLog.id, !bwActive)
+                          }
+                          style={[
+                            styles.bwTogglePill,
+                            {
+                              backgroundColor: bwActive
+                                ? theme.utility.brand.bg
+                                : theme.bgSecondary,
+                              borderColor: bwActive
+                                ? theme.utility.brand.border
+                                : theme.borderSecondary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '700',
+                              color: bwActive
+                                ? theme.utility.brand.text
+                                : theme.textSecondary,
+                            }}
+                          >
+                            Bodyweight
+                          </Text>
+                        </Pressable>
+                      ) : null}
                       <Pressable
                         onPress={() =>
                           updateActiveWorkout((cur) => ({
@@ -557,7 +614,8 @@ export function ActiveWorkoutModal({
                           prevSets[sIdx],
                           trackingType,
                           data.preferences.weightUnit,
-                          data.preferences.distanceUnit
+                          data.preferences.distanceUnit,
+                          bwActive
                         );
                         return (
                           <View
@@ -677,24 +735,50 @@ export function ActiveWorkoutModal({
                               </>
                             ) : (
                               <>
-                                <DecimalNumberInput
-                                  placeholder={data.preferences.weightUnit}
-                                  placeholderTextColor={theme.textPlaceholder}
-                                  value={s.weight}
-                                  onChangeValue={(weight) =>
-                                    updateSetField(exLog.id, s.id, {
-                                      weight,
-                                    })
-                                  }
-                                  style={[
-                                    styles.numInput,
-                                    {
-                                      backgroundColor: theme.bgPrimary,
-                                      borderColor: theme.borderSecondary,
-                                      color: theme.textPrimary,
-                                    },
-                                  ]}
-                                />
+                                {bwActive ? (
+                                  <Pressable
+                                    onPress={() =>
+                                      toggleExerciseBodyweight(exLog.id, false)
+                                    }
+                                    style={[
+                                      styles.bwSetPill,
+                                      {
+                                        backgroundColor: theme.utility.brand.bg,
+                                        borderColor:
+                                          theme.utility.brand.border,
+                                      },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={{
+                                        fontSize: 12,
+                                        fontWeight: '700',
+                                        color: theme.utility.brand.text,
+                                      }}
+                                    >
+                                      BW
+                                    </Text>
+                                  </Pressable>
+                                ) : (
+                                  <DecimalNumberInput
+                                    placeholder={data.preferences.weightUnit}
+                                    placeholderTextColor={theme.textPlaceholder}
+                                    value={s.weight}
+                                    onChangeValue={(weight) =>
+                                      updateSetField(exLog.id, s.id, {
+                                        weight,
+                                      })
+                                    }
+                                    style={[
+                                      styles.numInput,
+                                      {
+                                        backgroundColor: theme.bgPrimary,
+                                        borderColor: theme.borderSecondary,
+                                        color: theme.textPrimary,
+                                      },
+                                    ]}
+                                  />
+                                )}
                                 <TextInput
                                   keyboardType="number-pad"
                                   placeholder="Reps"
@@ -924,6 +1008,20 @@ const styles = StyleSheet.create({
   exName: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  bwTogglePill: {
+    borderWidth: 1,
+    borderRadius: Radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  bwSetPill: {
+    width: 58,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingVertical: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   setRow: {
     flexDirection: 'row',

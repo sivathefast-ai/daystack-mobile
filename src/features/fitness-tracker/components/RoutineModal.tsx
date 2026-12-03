@@ -30,6 +30,7 @@ import type {
 } from '../types/fitness';
 import { DecimalNumberInput } from './DecimalNumberInput';
 import { ExercisePickerModal } from './ExercisePickerModal';
+import { isBodyweightLog } from '../utils/fitness';
 
 interface RoutineModalProps {
   visible: boolean;
@@ -65,6 +66,7 @@ function RoutineModalBody({
   );
 
   const handleAddExercise = (ex: Exercise) => {
+    const isBw = ex.trackingType === 'bodyweight_assisted';
     setItems((prev) => [
       ...prev,
       {
@@ -72,6 +74,7 @@ function RoutineModalBody({
         exerciseId: ex.id,
         order: prev.length,
         restSeconds: 90,
+        isBodyweight: isBw || undefined,
         sets: [
           {
             id: createFitnessId('rs'),
@@ -114,6 +117,22 @@ function RoutineModalBody({
     ]);
   };
 
+  const toggleItemBodyweight = (itemId: string, nextBw: boolean) => {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id !== itemId
+          ? item
+          : {
+              ...item,
+              isBodyweight: nextBw,
+              sets: nextBw
+                ? item.sets.map((s) => ({ ...s, targetWeight: undefined }))
+                : item.sets,
+            }
+      )
+    );
+  };
+
   const adjustSetCount = (itemId: string, delta: number) => {
     setItems((prev) =>
       prev.map((item) => {
@@ -127,7 +146,9 @@ function RoutineModalBody({
               {
                 id: createFitnessId('rs'),
                 type: 'normal',
-                targetWeight: last?.targetWeight,
+                targetWeight: item.isBodyweight
+                  ? undefined
+                  : last?.targetWeight,
                 targetReps: last?.targetReps ?? 10,
                 targetDurationSec: last?.targetDurationSec,
               },
@@ -264,7 +285,12 @@ function RoutineModalBody({
             </Text>
             {items.map((item) => {
               const ex = exerciseMap[item.exerciseId];
-                return (
+              const supportsBodyweight =
+                ex?.trackingType !== 'duration' &&
+                ex?.trackingType !== 'distance_time';
+              const bwActive =
+                supportsBodyweight && isBodyweightLog(item, ex);
+              return (
                 <View
                   key={item.id}
                   style={[
@@ -289,6 +315,36 @@ function RoutineModalBody({
                         {item.sets.length} set(s) · Rest {item.restSeconds}s
                       </Text>
                     </View>
+                    {supportsBodyweight ? (
+                      <Pressable
+                        onPress={() =>
+                          toggleItemBodyweight(item.id, !bwActive)
+                        }
+                        style={[
+                          styles.bwPillBtn,
+                          {
+                            backgroundColor: bwActive
+                              ? theme.utility.brand.bg
+                              : theme.bgPrimary,
+                            borderColor: bwActive
+                              ? theme.utility.brand.border
+                              : theme.borderSecondary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: bwActive
+                              ? theme.utility.brand.text
+                              : theme.textSecondary,
+                          }}
+                        >
+                          BW
+                        </Text>
+                      </Pressable>
+                    ) : null}
                     <View style={styles.stepper}>
                       <Pressable
                         onPress={() => adjustSetCount(item.id, -1)}
@@ -373,39 +429,64 @@ function RoutineModalBody({
                           />
                         ) : (
                           <>
-                            <DecimalNumberInput
-                              placeholder="Wt"
-                              placeholderTextColor={theme.textPlaceholder}
-                              value={s.targetWeight}
-                              onChangeValue={(targetWeight) => {
-                                setItems((prev) =>
-                                  prev.map((p) =>
-                                    p.id !== item.id
-                                      ? p
-                                      : {
-                                          ...p,
-                                          sets: p.sets.map((cur) =>
-                                            cur.id === s.id
-                                              ? {
-                                                  ...cur,
-                                                  targetWeight,
-                                                }
-                                              : cur
-                                          ),
-                                        }
-                                  )
-                                );
-                              }}
-                              style={[
-                                styles.repsInput,
-                                {
-                                  width: 56,
-                                  backgroundColor: theme.bgPrimary,
-                                  borderColor: theme.borderSecondary,
-                                  color: theme.textPrimary,
-                                },
-                              ]}
-                            />
+                            {bwActive ? (
+                              <Pressable
+                                onPress={() =>
+                                  toggleItemBodyweight(item.id, false)
+                                }
+                                style={[
+                                  styles.bwSetPill,
+                                  {
+                                    backgroundColor: theme.utility.brand.bg,
+                                    borderColor: theme.utility.brand.border,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: '700',
+                                    color: theme.utility.brand.text,
+                                  }}
+                                >
+                                  BW
+                                </Text>
+                              </Pressable>
+                            ) : (
+                              <DecimalNumberInput
+                                placeholder="Wt"
+                                placeholderTextColor={theme.textPlaceholder}
+                                value={s.targetWeight}
+                                onChangeValue={(targetWeight) => {
+                                  setItems((prev) =>
+                                    prev.map((p) =>
+                                      p.id !== item.id
+                                        ? p
+                                        : {
+                                            ...p,
+                                            sets: p.sets.map((cur) =>
+                                              cur.id === s.id
+                                                ? {
+                                                    ...cur,
+                                                    targetWeight,
+                                                  }
+                                                : cur
+                                            ),
+                                          }
+                                    )
+                                  );
+                                }}
+                                style={[
+                                  styles.repsInput,
+                                  {
+                                    width: 56,
+                                    backgroundColor: theme.bgPrimary,
+                                    borderColor: theme.borderSecondary,
+                                    color: theme.textPrimary,
+                                  },
+                                ]}
+                              />
+                            )}
                             <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
                               ×
                             </Text>
@@ -623,6 +704,22 @@ const styles = StyleSheet.create({
   stepBtn: {
     width: 26,
     height: 26,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bwPillBtn: {
+    height: 26,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bwSetPill: {
+    width: 56,
+    height: 28,
     borderRadius: Radius.md,
     borderWidth: 1,
     alignItems: 'center',

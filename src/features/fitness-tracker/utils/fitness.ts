@@ -107,13 +107,35 @@ export function getPreviousExerciseSets(
   return [];
 }
 
+export function isBodyweightLog(
+  log: {
+    isBodyweight?: boolean;
+    sets: { weight?: number; targetWeight?: number }[];
+  },
+  exercise?: Exercise
+): boolean {
+  if (typeof log.isBodyweight === 'boolean') return log.isBodyweight;
+  if (exercise?.trackingType === 'bodyweight_assisted') {
+    return !log.sets.some((s) => (s.weight ?? s.targetWeight ?? 0) !== 0);
+  }
+  return false;
+}
+
 export function formatPreviousSetSummary(
   prevSet: LoggedSet | undefined,
   trackingType: ExerciseTrackingType,
   weightUnit: WeightUnit,
-  distanceUnit: DistanceUnit
+  distanceUnit: DistanceUnit,
+  isBodyweight?: boolean
 ): string {
   if (!prevSet) return '—';
+  if (
+    isBodyweight &&
+    (trackingType === 'weight_reps' || trackingType === 'bodyweight_assisted') &&
+    !(prevSet.weight && prevSet.weight !== 0)
+  ) {
+    return `BW × ${prevSet.reps ?? 0}`;
+  }
   switch (trackingType) {
     case 'weight_reps':
       return `${prevSet.weight ?? 0} ${weightUnit} × ${prevSet.reps ?? 0}`;

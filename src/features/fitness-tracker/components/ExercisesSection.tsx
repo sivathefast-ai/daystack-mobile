@@ -455,7 +455,12 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
               {EQUIPMENT_TYPES.map((eq) => (
                 <Pressable
                   key={eq}
-                  onPress={() => setExEquip(eq)}
+                  onPress={() => {
+                    setExEquip(eq);
+                    if (eq === 'Bodyweight' && exTrack === 'weight_reps') {
+                      setExTrack('bodyweight_assisted');
+                    }
+                  }}
                   style={[
                     styles.chip,
                     {

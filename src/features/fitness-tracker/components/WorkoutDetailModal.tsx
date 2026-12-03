@@ -39,6 +39,7 @@ import {
   formatPrValueWithUnit,
   formatPreviousSetSummary,
   formatVolume,
+  isBodyweightLog,
   PR_KIND_LABELS,
   toLocalDateKey,
 } from '../utils/fitness';
@@ -199,13 +200,29 @@ export function WorkoutDetailModal({
                   durationSec: last?.durationSec ?? 300,
                 }
               : {
-                  weight: last?.weight,
+                  weight: ex.isBodyweight ? undefined : last?.weight,
                   reps: last?.reps ?? 10,
                 }),
           completed: true,
         };
         return { ...ex, sets: [...ex.sets, nextSet] };
       })
+    );
+  };
+
+  const toggleDraftBodyweight = (exLogId: string, nextBw: boolean) => {
+    setDraftExercises((prev) =>
+      prev.map((ex) =>
+        ex.id !== exLogId
+          ? ex
+          : {
+              ...ex,
+              isBodyweight: nextBw,
+              sets: nextBw
+                ? ex.sets.map((s) => ({ ...s, weight: undefined }))
+                : ex.sets,
+            }
+      )
     );
   };
 
@@ -224,6 +241,7 @@ export function WorkoutDetailModal({
 
   const handlePickerSelect = (selectedEx: Exercise) => {
     if (pickerTarget === 'add') {
+      const isBw = selectedEx.trackingType === 'bodyweight_assisted';
       setDraftExercises((prev) => [
         ...prev,
         {
@@ -231,23 +249,34 @@ export function WorkoutDetailModal({
           exerciseId: selectedEx.id,
           order: prev.length,
           restSeconds: 90,
+          isBodyweight: isBw || undefined,
           sets: buildDefaultSetsForTracking(selectedEx.trackingType),
         },
       ]);
     } else if (pickerTarget && typeof pickerTarget === 'object') {
       const targetId = pickerTarget.swapExLogId;
+      const supportsBw =
+        selectedEx.trackingType === 'weight_reps' ||
+        selectedEx.trackingType === 'bodyweight_assisted';
       setDraftExercises((prev) =>
-        prev.map((ex) =>
-          ex.id !== targetId
-            ? ex
-            : {
-                ...ex,
-                exerciseId: selectedEx.id,
-                sets: ex.sets.map((s) =>
-                  adaptSetForTracking(s, selectedEx.trackingType)
-                ),
-              }
-        )
+        prev.map((ex) => {
+          if (ex.id !== targetId) return ex;
+          const nextBw = supportsBw
+            ? ex.isBodyweight ??
+              (selectedEx.trackingType === 'bodyweight_assisted'
+                ? true
+                : undefined)
+            : undefined;
+          return {
+            ...ex,
+            exerciseId: selectedEx.id,
+            isBodyweight: nextBw,
+            sets: ex.sets.map((s) => {
+              const adapted = adaptSetForTracking(s, selectedEx.trackingType);
+              return nextBw ? { ...adapted, weight: undefined } : adapted;
+            }),
+          };
+        })
       );
     }
     setPickerTarget(null);
@@ -378,6 +407,10 @@ export function WorkoutDetailModal({
                   draftExercises.map((exLog) => {
                     const ex = exMap[exLog.exerciseId];
                     const tType = ex?.trackingType ?? 'weight_reps';
+                    const supportsBodyweight =
+                      tType === 'weight_reps' || tType === 'bodyweight_assisted';
+                    const bwActive =
+                      supportsBodyweight && isBodyweightLog(exLog, ex);
                     return (
                       <View
                         key={exLog.id}
@@ -396,6 +429,39 @@ export function WorkoutDetailModal({
                           >
                             {ex?.name ?? exLog.exerciseId}
                           </Text>
+                          {supportsBodyweight ? (
+                            <Pressable
+                              onPress={() =>
+                                toggleDraftBodyweight(exLog.id, !bwActive)
+                              }
+                              hitSlop={6}
+                              style={[
+                                styles.smallPillBtn,
+                                {
+                                  backgroundColor: bwActive
+                                    ? theme.utility.brand.bg
+                                    : theme.bgPrimary,
+                                  borderColor: bwActive
+                                    ? theme.utility.brand.border
+                                    : theme.borderSecondary,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.tinyText,
+                                  {
+                                    color: bwActive
+                                      ? theme.utility.brand.text
+                                      : theme.textSecondary,
+                                    fontWeight: '700',
+                                  },
+                                ]}
+                              >
+                                BW
+                              </Text>
+                            </Pressable>
+                          ) : null}
                           <Pressable
                             onPress={() => setPickerTarget({ swapExLogId: exLog.id })}
                             hitSlop={6}
@@ -537,27 +603,67 @@ export function WorkoutDetailModal({
                                 </>
                               ) : (
                                 <>
-                                  <DecimalNumberInput
-                                    placeholder={weightUnit}
-                                    placeholderTextColor={theme.textPlaceholder}
-                                    value={s.weight}
-                                    onChangeValue={(weight) =>
-                                      updateDraftSet(exLog.id, s.id, { weight })
-                                    }
-                                    style={[
-                                      styles.editNumInput,
-                                      {
-                                        backgroundColor: theme.bgPrimary,
-                                        borderColor: theme.borderSecondary,
-                                        color: theme.textPrimary,
-                                      },
-                                    ]}
-                                  />
-                                  <Text
-                                    style={[styles.tinyText, { color: theme.textTertiary }]}
-                                  >
-                                    {weightUnit} ×
-                                  </Text>
+                                  {bwActive ? (
+                                    <Pressable
+                                      onPress={() =>
+                                        toggleDraftBodyweight(exLog.id, false)
+                                      }
+                                      style={[
+                                        styles.smallPillBtn,
+                                        {
+                                          height: 32,
+                                          minWidth: 52,
+                                          backgroundColor:
+                                            theme.utility.brand.bg,
+                                          borderColor:
+                                            theme.utility.brand.border,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.tinyText,
+                                          {
+                                            color: theme.utility.brand.text,
+                                            fontWeight: '700',
+                                          },
+                                        ]}
+                                      >
+                                        BW
+                                      </Text>
+                                    </Pressable>
+                                  ) : (
+                                    <>
+                                      <DecimalNumberInput
+                                        placeholder={weightUnit}
+                                        placeholderTextColor={
+                                          theme.textPlaceholder
+                                        }
+                                        value={s.weight}
+                                        onChangeValue={(weight) =>
+                                          updateDraftSet(exLog.id, s.id, {
+                                            weight,
+                                          })
+                                        }
+                                        style={[
+                                          styles.editNumInput,
+                                          {
+                                            backgroundColor: theme.bgPrimary,
+                                            borderColor: theme.borderSecondary,
+                                            color: theme.textPrimary,
+                                          },
+                                        ]}
+                                      />
+                                      <Text
+                                        style={[
+                                          styles.tinyText,
+                                          { color: theme.textTertiary },
+                                        ]}
+                                      >
+                                        {weightUnit} ×
+                                      </Text>
+                                    </>
+                                  )}
                                   <TextInput
                                     keyboardType="number-pad"
                                     placeholder="reps"
@@ -760,6 +866,7 @@ export function WorkoutDetailModal({
               {workout.exercises.map((exLog) => {
                 const ex = exMap[exLog.exerciseId];
                 const trackingType = ex?.trackingType ?? 'weight_reps';
+                const bwActive = isBodyweightLog(exLog, ex);
                 return (
                   <View
                     key={exLog.id}
@@ -784,7 +891,8 @@ export function WorkoutDetailModal({
                             s,
                             trackingType,
                             weightUnit,
-                            distanceUnit
+                            distanceUnit,
+                            bwActive
                           )}`}
                           color={SET_TYPE_META[s.type].badgeColor}
                           size="sm"

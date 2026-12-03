@@ -437,6 +437,14 @@ export function startWorkoutFromRoutine(
     .slice()
     .sort((a, b) => a.order - b.order)
     .map((re, idx) => {
+      const exerciseDef = clientData.exercises.find(
+        (e) => e.id === re.exerciseId
+      );
+      const isBw =
+        typeof re.isBodyweight === 'boolean'
+          ? re.isBodyweight
+          : exerciseDef?.trackingType === 'bodyweight_assisted' &&
+            !re.sets.some((s) => (s.targetWeight ?? 0) !== 0);
       const prevSets = getPreviousExerciseSets(
         clientData.workouts,
         re.exerciseId
@@ -446,7 +454,7 @@ export function startWorkoutFromRoutine(
         return {
           id: createFitnessId('set'),
           type: template.type,
-          weight: prev?.weight ?? template.targetWeight,
+          weight: isBw ? undefined : (prev?.weight ?? template.targetWeight),
           reps: prev?.reps ?? template.targetReps,
           durationSec: prev?.durationSec ?? template.targetDurationSec,
           distance: prev?.distance ?? template.targetDistance,
@@ -460,6 +468,7 @@ export function startWorkoutFromRoutine(
         order: idx,
         supersetGroupId: re.supersetGroupId,
         restSeconds: re.restSeconds,
+        isBodyweight: isBw || undefined,
         notes: re.notes,
         sets,
       };
@@ -491,11 +500,12 @@ export function startWorkoutFromPastSession(
     order: idx,
     supersetGroupId: ex.supersetGroupId,
     restSeconds: ex.restSeconds,
+    isBodyweight: ex.isBodyweight,
     notes: ex.notes,
     sets: ex.sets.map((s) => ({
       id: createFitnessId('set'),
       type: s.type,
-      weight: s.weight,
+      weight: ex.isBodyweight ? undefined : s.weight,
       reps: s.reps,
       durationSec: s.durationSec,
       distance: s.distance,
@@ -614,6 +624,7 @@ export function finishActiveWorkout(options: {
           order: idx,
           supersetGroupId: exLog.supersetGroupId,
           restSeconds: exLog.restSeconds,
+          isBodyweight: exLog.isBodyweight,
           notes: exLog.notes,
           sets: exLog.sets.map((s) => ({
             id: createFitnessId('rs'),
@@ -709,6 +720,7 @@ export function saveWorkoutAsRoutine(workoutId: string): WorkoutRoutine | null {
       order: idx,
       supersetGroupId: ex.supersetGroupId,
       restSeconds: ex.restSeconds,
+      isBodyweight: ex.isBodyweight,
       notes: ex.notes,
       sets: ex.sets.map((s) => ({
         id: createFitnessId('rs'),
@@ -1069,6 +1081,7 @@ export interface SmartWorkoutImportItem {
   durationMin: number | null;
   restSeconds?: number | null;
   supersetGroup?: string | null;
+  isBodyweight?: boolean;
   note?: string;
 }
 
@@ -1230,7 +1243,9 @@ export function saveSmartWorkoutBatch(input: {
     const name = item.exercise.trim() || `Exercise ${idx + 1}`;
     let matched = matchExistingExerciseExactOrNear(workingExercises, name);
     if (!matched) {
-      const inferredEquip = inferEquipmentFromName(name);
+      const inferredEquip = item.isBodyweight
+        ? 'Bodyweight'
+        : inferEquipmentFromName(name);
       const isDurationBw =
         inferredEquip === 'Bodyweight' &&
         /\b(plank|hold|wall\s*sit|dead\s*hang|mountain\s*climbers?|jumping\s*jacks?)\b/i.test(
@@ -1271,7 +1286,8 @@ export function saveSmartWorkoutBatch(input: {
           ? Math.round(kg * 2.20462 * 10) / 10
           : kg
         : undefined;
-    const convertedWeight = toDisplayWeight(item.weightKg);
+    const isBwItem = Boolean(item.isBodyweight);
+    const convertedWeight = isBwItem ? undefined : toDisplayWeight(item.weightKg);
     const durationSec =
       item.durationMin !== null && item.durationMin > 0
         ? Math.round(item.durationMin * 60)
@@ -1293,8 +1309,9 @@ export function saveSmartWorkoutBatch(input: {
       return {
         id: createFitnessId('set'),
         type: 'normal',
-        weight:
-          target?.weightKg !== undefined
+        weight: isBwItem
+          ? undefined
+          : target?.weightKg !== undefined
             ? toDisplayWeight(target.weightKg)
             : convertedWeight,
         reps:
@@ -1312,6 +1329,7 @@ export function saveSmartWorkoutBatch(input: {
       order: idx,
       supersetGroupId,
       restSeconds,
+      isBodyweight: isBwItem || undefined,
       notes: mergedNote,
       sets,
     });
@@ -1323,8 +1341,9 @@ export function saveSmartWorkoutBatch(input: {
       return {
         id: createFitnessId('rs'),
         type: 'normal',
-        targetWeight:
-          target?.weightKg !== undefined
+        targetWeight: isBwItem
+          ? undefined
+          : target?.weightKg !== undefined
             ? toDisplayWeight(target.weightKg)
             : convertedWeight,
         targetReps:
@@ -1341,6 +1360,7 @@ export function saveSmartWorkoutBatch(input: {
       order: idx,
       supersetGroupId,
       restSeconds,
+      isBodyweight: isBwItem || undefined,
       notes: mergedNote,
       sets: routineSets,
     });

@@ -69,6 +69,7 @@ export interface RoutineExercise {
   order: number;
   supersetGroupId?: string;
   restSeconds: number;
+  isBodyweight?: boolean;
   notes?: string;
   targetRepRange?: string;
   sets: RoutineSetTemplate[];
@@ -108,6 +109,7 @@ export interface WorkoutExerciseLog {
   order: number;
   supersetGroupId?: string;
   restSeconds: number;
+  isBodyweight?: boolean;
   notes?: string;
   sets: LoggedSet[];
 }

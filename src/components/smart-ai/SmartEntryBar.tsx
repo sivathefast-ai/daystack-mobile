@@ -113,6 +113,7 @@ type SmartDraftItem =
       weightKg: string;
       setTargets: { weightKg: string; reps: string }[];
       showPerSet: boolean;
+      isBodyweight: boolean;
       restSeconds: string;
       durationMin: string;
       supersetGroup: string;
@@ -250,6 +251,21 @@ export function SmartEntryBar({
                     : '',
             }))
           : [];
+        const hasExplicitWeight =
+          item.weightKg !== null ||
+          parsedSetTargets.some((st) => Boolean(st.weightKg.trim()));
+        const matchedLibEx = fitnessData.exercises.find(
+          (e) => e.name.toLowerCase() === item.exercise.trim().toLowerCase()
+        );
+        const isBwDefault =
+          !hasExplicitWeight &&
+          (matchedLibEx?.equipment === 'Bodyweight' ||
+            (/\b(bodyweight|push-?ups?|pull-?ups?|chin-?ups?|dips?|plank|crunch|burpee|glute\s*bridge|wall\s*sit|hollow|handstand)\b/i.test(
+              item.exercise
+            ) &&
+              !/\b(barbell|dumbbell|cable|machine|kettlebell|smith|ez-bar|plate)\b/i.test(
+                item.exercise
+              )));
         return {
           draftId,
           module: 'workout',
@@ -266,6 +282,7 @@ export function SmartEntryBar({
           weightKg: item.weightKg !== null ? String(item.weightKg) : '',
           setTargets: parsedSetTargets,
           showPerSet: parsedSetTargets.length > 0,
+          isBodyweight: isBwDefault,
           restSeconds:
             item.restSeconds !== null && item.restSeconds !== undefined
               ? String(item.restSeconds)
@@ -536,17 +553,18 @@ export function SmartEntryBar({
             : toPosOrNull(d.sets),
         reps: toPosOrNull(d.reps),
         repRange: d.repRange.trim() || null,
-        weightKg: toPosOrNull(d.weightKg),
+        weightKg: d.isBodyweight ? null : toPosOrNull(d.weightKg),
         setTargets:
           d.setTargets.length > 0
             ? d.setTargets.map((st) => ({
-                weightKg: toPosOrNull(st.weightKg),
+                weightKg: d.isBodyweight ? null : toPosOrNull(st.weightKg),
                 reps: toPosOrNull(st.reps),
               }))
             : null,
         durationMin: toPosOrNull(d.durationMin),
         restSeconds: toPosOrNull(d.restSeconds),
         supersetGroup: d.supersetGroup.trim() || null,
+        isBodyweight: d.isBodyweight,
         note: d.notes,
       })),
     });
@@ -1025,15 +1043,57 @@ export function SmartEntryBar({
                         />
                       ) : null}
                     </View>
-                    <Pressable
-                      onPress={() =>
-                        setDrafts((prev) =>
-                          prev.filter((d) => d.draftId !== draft.draftId)
-                        )
-                      }
-                    >
-                      <Trash2 size={15} color={theme.textQuaternary} />
-                    </Pressable>
+                    <View style={styles.rowGap}>
+                      <Pressable
+                        onPress={() => {
+                          const nextBw = !draft.isBodyweight;
+                          updateWorkoutDraft(draft.draftId, {
+                            isBodyweight: nextBw,
+                            ...(nextBw
+                              ? {
+                                  weightKg: '',
+                                  setTargets: draft.setTargets.map((st) => ({
+                                    ...st,
+                                    weightKg: '',
+                                  })),
+                                }
+                              : {}),
+                          });
+                        }}
+                        style={[
+                          styles.miniChip,
+                          {
+                            backgroundColor: draft.isBodyweight
+                              ? theme.utility.brand.bg
+                              : theme.bgPrimary,
+                            borderColor: draft.isBodyweight
+                              ? theme.utility.brand.border
+                              : theme.borderSecondary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: draft.isBodyweight
+                              ? theme.utility.brand.text
+                              : theme.textSecondary,
+                          }}
+                        >
+                          Bodyweight
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          setDrafts((prev) =>
+                            prev.filter((d) => d.draftId !== draft.draftId)
+                          )
+                        }
+                      >
+                        <Trash2 size={15} color={theme.textQuaternary} />
+                      </Pressable>
+                    </View>
                   </View>
 
                   <Input
@@ -1118,15 +1178,56 @@ export function SmartEntryBar({
                       />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Input
-                        label="Wt (kg)"
-                        keyboardType="decimal-pad"
-                        placeholder="BW"
-                        value={draft.weightKg}
-                        onChangeText={(v) =>
-                          updateWorkoutDraft(draft.draftId, { weightKg: v })
-                        }
-                      />
+                      {draft.isBodyweight ? (
+                        <View style={{ gap: 6 }}>
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: '500',
+                              color: theme.textSecondary,
+                            }}
+                          >
+                            Weight
+                          </Text>
+                          <Pressable
+                            onPress={() =>
+                              updateWorkoutDraft(draft.draftId, {
+                                isBodyweight: false,
+                              })
+                            }
+                            style={[
+                              styles.miniChip,
+                              {
+                                height: 42,
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                backgroundColor: theme.utility.brand.bg,
+                                borderColor: theme.utility.brand.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                fontWeight: '700',
+                                color: theme.utility.brand.text,
+                              }}
+                            >
+                              BW
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <Input
+                          label="Wt (kg)"
+                          keyboardType="decimal-pad"
+                          placeholder="BW"
+                          value={draft.weightKg}
+                          onChangeText={(v) =>
+                            updateWorkoutDraft(draft.draftId, { weightKg: v })
+                          }
+                        />
+                      )}
                     </View>
                   </View>
 
@@ -1239,19 +1340,52 @@ export function SmartEntryBar({
                               Set {stIdx + 1}
                             </Text>
                             <View style={{ flex: 1 }}>
-                              <Input
-                                placeholder="kg"
-                                keyboardType="decimal-pad"
-                                value={st.weightKg}
-                                onChangeText={(v) => {
-                                  const next = draft.setTargets.map((row, idx) =>
-                                    idx === stIdx ? { ...row, weightKg: v } : row
-                                  );
-                                  updateWorkoutDraft(draft.draftId, {
-                                    setTargets: next,
-                                  });
-                                }}
-                              />
+                              {draft.isBodyweight ? (
+                                <Pressable
+                                  onPress={() =>
+                                    updateWorkoutDraft(draft.draftId, {
+                                      isBodyweight: false,
+                                    })
+                                  }
+                                  style={[
+                                    styles.miniChip,
+                                    {
+                                      height: 40,
+                                      justifyContent: 'center',
+                                      alignItems: 'center',
+                                      backgroundColor: theme.utility.brand.bg,
+                                      borderColor: theme.utility.brand.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: '700',
+                                      color: theme.utility.brand.text,
+                                    }}
+                                  >
+                                    BW
+                                  </Text>
+                                </Pressable>
+                              ) : (
+                                <Input
+                                  placeholder="kg"
+                                  keyboardType="decimal-pad"
+                                  value={st.weightKg}
+                                  onChangeText={(v) => {
+                                    const next = draft.setTargets.map(
+                                      (row, idx) =>
+                                        idx === stIdx
+                                          ? { ...row, weightKg: v }
+                                          : row
+                                    );
+                                    updateWorkoutDraft(draft.draftId, {
+                                      setTargets: next,
+                                    });
+                                  }}
+                                />
+                              )}
                             </View>
                             <Text
                               style={[
