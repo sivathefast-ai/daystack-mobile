@@ -429,14 +429,14 @@ export function validateSmartParseBatchResult(raw: unknown): {
 
 const WORKOUT_KEYWORDS: { pattern: RegExp; muscle: SmartWorkoutMuscle }[] = [
   { pattern: /\b(reverse\s*wrist\s*curls?|wrist\s*(?:curls?|rollers?|extensions?|flexion|pronation|supination)|wrists?)\b/i, muscle: 'Wrists' },
-  { pattern: /\b(pike\s*push[-\s]*ups?|overhead\s*press|ohp|shoulder\s*press|lateral\s*raises?|face\s*pulls?|rear\s*delts?|upright\s*rows?|arnold\s*press|front\s*raises?)\b/i, muscle: 'Shoulders' },
-  { pattern: /\b(bench\s*press|incline.*press|chest\s*press|chest\s*fly|cable\s*fly|pec\s*deck|push[-\s]*ups?)\b/i, muscle: 'Chest' },
-  { pattern: /\b(rdl|romanian(?:\s+deadlift)?|squat|leg\s*press|hip\s*thrust|leg\s*extension|leg\s*curl|hamstring(?:\s*curl)?|swiss\s*ball\s*curl|nordic|lunge|calf|calves)\b/i, muscle: 'Legs' },
-  { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|lat\s*pulldown|barbell\s*row|seal\s*row|machine\s*row|cable\s*row|t-bar\s*row|rows?)\b/i, muscle: 'Back' },
-  { pattern: /\b(preacher\s*curls?|hammer\s*curls?|biceps?|curls?|skullcrushers?|triceps?|pushdowns?|overhead\s*extensions?|dips?)\b/i, muscle: 'Arms' },
+  { pattern: /\b(pike\s*push[-\s]*ups?|wall\s*handstand|handstand|overhead\s*press|ohp|shoulder\s*press|lateral\s*raises?|face\s*pulls?|rear\s*delts?|upright\s*rows?|arnold\s*press|front\s*raises?)\b/i, muscle: 'Shoulders' },
+  { pattern: /\b(chest\s*dips?|bench\s*press|incline.*press|chest\s*press|chest\s*fly|cable\s*fly|pec\s*deck|(?:incline|decline)\s*push[-\s]*ups?|push[-\s]*ups?)\b/i, muscle: 'Chest' },
+  { pattern: /\b(rdl|romanian(?:\s+deadlift)?|squat|wall\s*sit|step[-\s]*ups?|glute\s*bridge|leg\s*press|hip\s*thrust|leg\s*extension|leg\s*curl|hamstring(?:\s*curl)?|swiss\s*ball\s*curl|nordic|lunge|calf|calves)\b/i, muscle: 'Legs' },
+  { pattern: /\b(deadlift|pull[-\s]*ups?|chin[-\s]*ups?|inverted\s*rows?|bodyweight\s*rows?|superman\s*hold|lat\s*pulldown|barbell\s*row|seal\s*row|machine\s*row|cable\s*row|t-bar\s*row|rows?)\b/i, muscle: 'Back' },
+  { pattern: /\b(preacher\s*curls?|hammer\s*curls?|biceps?|curls?|skullcrushers?|triceps?|pushdowns?|overhead\s*extensions?|diamond\s*push[-\s]*ups?|(?:bench|parallel\s*bar)?\s*dips?)\b/i, muscle: 'Arms' },
   { pattern: /\b(neck\s*(?:curl|extension|flexion))\b/i, muscle: 'Neck' },
-  { pattern: /\b(plank|crunch|leg\s*raise|ab\s*wheel|core|russian\s*twist)\b/i, muscle: 'Core' },
-  { pattern: /\b(ran|run|running|jog|cycling|cycle|bike|swim|walk|hiit|treadmill|cardio)\b/i, muscle: 'Cardio' },
+  { pattern: /\b(plank|crunch|bicycle\s*crunch|leg\s*raise|ab\s*wheel|hollow\s*body|mountain\s*climbers?|core|russian\s*twist)\b/i, muscle: 'Core' },
+  { pattern: /\b(ran|run|running|jog|cycling|cycle|bike|swim|walk|hiit|treadmill|jumping\s*jacks?|cardio)\b/i, muscle: 'Cardio' },
 ];
 
 const EXPENSE_CATEGORY_KEYWORDS: { pattern: RegExp; category: SmartExpenseCategory }[] = [

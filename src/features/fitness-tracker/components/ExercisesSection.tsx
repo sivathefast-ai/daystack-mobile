@@ -41,7 +41,9 @@ import {
 export function ExercisesSection({ data }: { data: FitnessStoreData }) {
   const { theme } = useDaystackTheme();
   const [search, setSearch] = useState('');
-  const [muscleFilter, setMuscleFilter] = useState<'All' | MuscleGroup>('All');
+  const [muscleFilter, setMuscleFilter] = useState<
+    'All' | 'Bodyweight' | MuscleGroup
+  >('All');
   const [selectedEx, setSelectedEx] = useState<Exercise | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(
@@ -57,7 +59,9 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.exercises.filter((ex) => {
-      if (muscleFilter !== 'All' && ex.primaryMuscle !== muscleFilter) {
+      if (muscleFilter === 'Bodyweight') {
+        if (ex.equipment !== 'Bodyweight') return false;
+      } else if (muscleFilter !== 'All' && ex.primaryMuscle !== muscleFilter) {
         return false;
       }
       if (!q) return true;
@@ -158,7 +162,7 @@ export function ExercisesSection({ data }: { data: FitnessStoreData }) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 6 }}
         >
-          {(['All', ...MUSCLE_GROUPS] as const).map((m) => {
+          {(['All', 'Bodyweight', ...MUSCLE_GROUPS] as const).map((m) => {
             const active = muscleFilter === m;
             return (
               <Pressable

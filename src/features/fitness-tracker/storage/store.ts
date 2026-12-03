@@ -1122,10 +1122,42 @@ function inferEquipmentFromName(name: string): EquipmentType {
     return 'Machine';
   if (/(kettlebell|kb\b)/.test(lower)) return 'Kettlebell';
   if (/(band)/.test(lower)) return 'Resistance Band';
-  if (/(pull-?up|chin-?up|push-?up|dip|plank|crunch|pike)/.test(lower))
+  if (
+    /(bodyweight|pull-?up|chin-?up|push-?up|dip|plank|crunch|pike|inverted\s*row|glute\s*bridge|mountain\s*climber|jumping\s*jack|burpee|leg\s*raise|russian\s*twist|hollow|wall\s*sit|handstand|superman|step-?up|jump\s*squat|lunge|dead\s*hang)/.test(
+      lower
+    )
+  ) {
     return 'Bodyweight';
+  }
   return 'Other';
 }
+
+const EXERCISE_NAME_ALIASES: Record<string, string> = {
+  dip: 'ex-dips',
+  dips: 'ex-dips',
+  pushup: 'ex-pushups',
+  pushups: 'ex-pushups',
+  'push up': 'ex-pushups',
+  'push ups': 'ex-pushups',
+  pullup: 'ex-pullups',
+  pullups: 'ex-pullups',
+  'pull up': 'ex-pullups',
+  'pull ups': 'ex-pullups',
+  chinup: 'ex-chinups',
+  chinups: 'ex-chinups',
+  'chin up': 'ex-chinups',
+  'chin ups': 'ex-chinups',
+  'air squat': 'ex-bodyweight-squat',
+  'air squats': 'ex-bodyweight-squat',
+  'bodyweight squat': 'ex-bodyweight-squat',
+  'bodyweight squats': 'ex-bodyweight-squat',
+  lunge: 'ex-bodyweight-lunges',
+  lunges: 'ex-bodyweight-lunges',
+  crunch: 'ex-crunches',
+  crunches: 'ex-crunches',
+  plank: 'ex-plank',
+  'dead hang': 'ex-dead-hang',
+};
 
 function matchExistingExerciseExactOrNear(
   exercises: Exercise[],
@@ -1151,7 +1183,15 @@ function matchExistingExerciseExactOrNear(
       `${eBase}s` === qBase
     );
   });
-  return baseExact ?? null;
+  if (baseExact) return baseExact;
+
+  const aliasId = EXERCISE_NAME_ALIASES[qBase];
+  if (aliasId) {
+    const aliased = exercises.find((e) => e.id === aliasId);
+    if (aliased) return aliased;
+  }
+
+  return null;
 }
 
 export function saveSmartWorkoutBatch(input: {
@@ -1190,14 +1230,26 @@ export function saveSmartWorkoutBatch(input: {
     const name = item.exercise.trim() || `Exercise ${idx + 1}`;
     let matched = matchExistingExerciseExactOrNear(workingExercises, name);
     if (!matched) {
+      const inferredEquip = inferEquipmentFromName(name);
+      const isDurationBw =
+        inferredEquip === 'Bodyweight' &&
+        /\b(plank|hold|wall\s*sit|dead\s*hang|mountain\s*climbers?|jumping\s*jacks?)\b/i.test(
+          name
+        );
       const createdEx: Exercise = {
         id: createFitnessId('ex-custom'),
         name,
         primaryMuscle: resolveMuscleGroupFromSmart(item.muscleGroup, name),
         secondaryMuscles: [],
-        equipment: inferEquipmentFromName(name),
+        equipment: inferredEquip,
         trackingType:
-          item.muscleGroup === 'Cardio' ? 'distance_time' : 'weight_reps',
+          item.muscleGroup === 'Cardio'
+            ? 'distance_time'
+            : isDurationBw
+              ? 'duration'
+              : inferredEquip === 'Bodyweight'
+                ? 'bodyweight_assisted'
+                : 'weight_reps',
         isCustom: true,
         createdAt: now,
       };

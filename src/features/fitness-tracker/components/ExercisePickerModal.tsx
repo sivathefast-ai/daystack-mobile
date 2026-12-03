@@ -36,12 +36,18 @@ export function ExercisePickerModal({
 }: ExercisePickerModalProps) {
   const { theme } = useDaystackTheme();
   const [search, setSearch] = useState('');
-  const [muscle, setMuscle] = useState<'All' | MuscleGroup>('All');
+  const [muscle, setMuscle] = useState<'All' | 'Bodyweight' | MuscleGroup>(
+    'All'
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return exercises.filter((ex) => {
-      if (muscle !== 'All' && ex.primaryMuscle !== muscle) return false;
+      if (muscle === 'Bodyweight') {
+        if (ex.equipment !== 'Bodyweight') return false;
+      } else if (muscle !== 'All' && ex.primaryMuscle !== muscle) {
+        return false;
+      }
       if (!q) return true;
       return (
         ex.name.toLowerCase().includes(q) ||
@@ -99,7 +105,7 @@ export function ExercisePickerModal({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 6 }}
           >
-            {(['All', ...MUSCLE_GROUPS] as const).map((m) => {
+            {(['All', 'Bodyweight', ...MUSCLE_GROUPS] as const).map((m) => {
               const active = muscle === m;
               return (
                 <Pressable
