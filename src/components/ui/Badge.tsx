@@ -42,7 +42,7 @@ export function Badge({
         numberOfLines={1}
         style={[
           size === 'md' ? styles.textMd : styles.textSm,
-          { color: palette.text },
+          { color: palette.text, flexShrink: 1 },
         ]}
       >
         {label}

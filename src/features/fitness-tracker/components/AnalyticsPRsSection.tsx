@@ -20,12 +20,12 @@ import {
   computeMuscleGroupWeeklySets,
   computeWeeklyTrendSeries,
   formatDurationVerbose,
-  formatPrValueWithUnit,
   formatVolume,
+  groupPRsByExercise,
   isDateInAnalyticsRange,
-  PR_KIND_LABELS,
   toLocalDateKey,
   type AnalyticsDateRange,
+  type GroupedPRMetric,
 } from '../utils/fitness';
 
 const DATE_RANGES: AnalyticsDateRange[] = ['1M', '3M', '6M', '1Y', 'ALL'];
@@ -67,7 +67,8 @@ export function AnalyticsPRsSection({ data }: { data: FitnessStoreData }) {
         ? Math.round(totalDur / filteredWorkouts.length)
         : 0;
     const allPrs = filteredWorkouts.flatMap((w) => w.prsAchieved);
-    return { totalVol, avgDur, allPrs };
+    const groupedPrs = groupPRsByExercise(allPrs);
+    return { totalVol, avgDur, allPrs, groupedPrs };
   }, [filteredWorkouts]);
 
   const heatmap = useMemo(
@@ -292,40 +293,107 @@ export function AnalyticsPRsSection({ data }: { data: FitnessStoreData }) {
       {/* PR Trophy Wall */}
       <Card style={styles.card}>
         <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-          Personal Records Wall ({stats.allPrs.length})
+          Personal Records Wall ({stats.groupedPrs.length})
         </Text>
-        {stats.allPrs.length === 0 ? (
+        {stats.groupedPrs.length === 0 ? (
           <Text style={[styles.tinyText, { color: theme.textQuaternary }]}>
             PRs are automatically recorded whenever you beat a past lift or set volume.
           </Text>
         ) : (
-          <View style={{ gap: Space.sm }}>
-            {stats.allPrs.slice(0, 15).map((pr) => (
-              <View
-                key={pr.id}
-                style={[
-                  styles.prRow,
-                  {
-                    backgroundColor: theme.bgSecondary,
-                    borderColor: theme.borderSecondary,
-                  },
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.itemName, { color: theme.textPrimary }]}>
-                    {pr.exerciseName}
+          <View style={styles.prCardList}>
+            {stats.groupedPrs.map((group) => {
+              const renderMetricCell = (
+                label: string,
+                metric: GroupedPRMetric | null
+              ) => (
+                <View style={styles.prGridCell}>
+                  <Text
+                    style={[styles.prCellLabel, { color: theme.textTertiary }]}
+                    numberOfLines={1}
+                  >
+                    {label}
                   </Text>
-                  <Text style={[styles.tinyText, { color: theme.textTertiary }]}>
-                    {PR_KIND_LABELS[pr.kind]} · {toLocalDateKey(pr.achievedAt)}
-                  </Text>
+                  {metric ? (
+                    <View style={styles.prCellValueRow}>
+                      <Badge
+                        label={`${metric.value} ${metric.unit}`}
+                        color="warning"
+                        size="sm"
+                        style={styles.prBadge}
+                      />
+                      <Text
+                        style={[styles.prCellDate, { color: theme.textTertiary }]}
+                        numberOfLines={1}
+                      >
+                        {metric.date}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.prEmptyVal,
+                        { color: theme.textQuaternary },
+                      ]}
+                    >
+                      —
+                    </Text>
+                  )}
                 </View>
-                <Badge
-                  label={formatPrValueWithUnit(pr.value, pr.kind, pr.unitLabel)}
-                  color="warning"
-                  size="sm"
-                />
-              </View>
-            ))}
+              );
+
+              return (
+                <View
+                  key={group.exerciseKey}
+                  style={[
+                    styles.prGroupCard,
+                    {
+                      backgroundColor: theme.bgSecondary,
+                      borderColor: theme.borderSecondary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.prExerciseTitle, { color: theme.textPrimary }]}
+                    numberOfLines={2}
+                  >
+                    {group.exerciseName}
+                  </Text>
+                  <View
+                    style={[
+                      styles.prDivider,
+                      { backgroundColor: theme.borderPrimary },
+                    ]}
+                  />
+                  <View style={styles.prGrid}>
+                    <View style={styles.prGridRow}>
+                      {renderMetricCell('Heaviest Weight', group.heaviestWeight)}
+                      {renderMetricCell('Best Est. 1RM', group.bestEst1RM)}
+                    </View>
+                    <View style={styles.prGridRow}>
+                      {renderMetricCell('Best Set Volume', group.bestSetVolume)}
+                      {renderMetricCell(
+                        'Best Session Volume',
+                        group.bestSessionVolume
+                      )}
+                    </View>
+                    {group.extraPrs.length > 0 ? (
+                      <View style={styles.prGridRow}>
+                        {group.extraPrs
+                          .slice(0, 2)
+                          .map((extra) => (
+                            <React.Fragment key={extra.kind}>
+                              {renderMetricCell(extra.label, extra.metric)}
+                            </React.Fragment>
+                          ))}
+                        {group.extraPrs.length === 1 ? (
+                          <View style={styles.prGridCell} />
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
           </View>
         )}
       </Card>
@@ -403,13 +471,54 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: Radius.full,
   },
-  prRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.sm,
-    borderRadius: Radius.lg,
+  prCardList: {
+    gap: Space.lg,
+  },
+  prGroupCard: {
+    borderRadius: Radius['2xl'],
     borderWidth: 1,
-    paddingHorizontal: Space.md,
-    paddingVertical: Space.sm,
+    padding: Space.xl,
+    gap: Space.lg,
+  },
+  prExerciseTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  prDivider: {
+    height: 1,
+    width: '100%',
+  },
+  prGrid: {
+    gap: Space.lg,
+  },
+  prGridRow: {
+    flexDirection: 'row',
+    gap: Space.lg,
+  },
+  prGridCell: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  prCellLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  prCellValueRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  prBadge: {
+    maxWidth: '100%',
+  },
+  prCellDate: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  prEmptyVal: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

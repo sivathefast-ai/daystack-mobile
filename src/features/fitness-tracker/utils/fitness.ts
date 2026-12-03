@@ -977,15 +977,133 @@ export const PR_KIND_LABELS: Record<PRKind, string> = {
   longest_distance: 'Longest Distance',
 };
 
+export function formatPrUnit(kind: PRKind, unitLabel: string): string {
+  const isVol =
+    kind === 'best_set_volume' || kind === 'best_session_volume';
+  return isVol && !unitLabel.includes('vol') ? `${unitLabel} vol` : unitLabel;
+}
+
 export function formatPrValueWithUnit(
   value: number,
   kind: PRKind,
   unitLabel: string
 ): string {
-  const isVol =
-    kind === 'best_set_volume' || kind === 'best_session_volume';
-  const unit = isVol && !unitLabel.includes('vol') ? `${unitLabel} vol` : unitLabel;
-  return `${value} ${unit}`;
+  return `${value} ${formatPrUnit(kind, unitLabel)}`;
+}
+
+export interface GroupedPRMetric {
+  value: number;
+  unit: string;
+  date: string;
+  achievedAt: string;
+}
+
+export interface GroupedExercisePR {
+  exerciseKey: string;
+  exerciseName: string;
+  latestAchievedAt: string;
+  heaviestWeight: GroupedPRMetric | null;
+  bestEst1RM: GroupedPRMetric | null;
+  bestSetVolume: GroupedPRMetric | null;
+  bestSessionVolume: GroupedPRMetric | null;
+  extraPrs: {
+    kind: PRKind;
+    label: string;
+    metric: GroupedPRMetric;
+  }[];
+}
+
+function pickBetterMetric(
+  current: GroupedPRMetric | null,
+  candidate: GroupedPRMetric
+): GroupedPRMetric {
+  if (!current) return candidate;
+  if (candidate.value > current.value) return candidate;
+  if (
+    candidate.value === current.value &&
+    candidate.achievedAt.localeCompare(current.achievedAt) > 0
+  ) {
+    return candidate;
+  }
+  return current;
+}
+
+export function groupPRsByExercise(
+  prs: WorkoutPRRecord[]
+): GroupedExercisePR[] {
+  const map = new Map<string, GroupedExercisePR>();
+
+  for (const pr of prs) {
+    const key = pr.exerciseId || pr.exerciseName;
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        exerciseKey: key,
+        exerciseName: pr.exerciseName,
+        latestAchievedAt: pr.achievedAt,
+        heaviestWeight: null,
+        bestEst1RM: null,
+        bestSetVolume: null,
+        bestSessionVolume: null,
+        extraPrs: [],
+      };
+      map.set(key, group);
+    }
+
+    if (pr.achievedAt.localeCompare(group.latestAchievedAt) > 0) {
+      group.latestAchievedAt = pr.achievedAt;
+    }
+
+    const metric: GroupedPRMetric = {
+      value: pr.value,
+      unit: formatPrUnit(pr.kind, pr.unitLabel),
+      date: toLocalDateKey(pr.achievedAt),
+      achievedAt: pr.achievedAt,
+    };
+
+    switch (pr.kind) {
+      case 'heaviest_weight':
+        group.heaviestWeight = pickBetterMetric(group.heaviestWeight, metric);
+        break;
+      case 'best_1rm':
+        group.bestEst1RM = pickBetterMetric(group.bestEst1RM, metric);
+        break;
+      case 'best_set_volume':
+        group.bestSetVolume = pickBetterMetric(group.bestSetVolume, metric);
+        break;
+      case 'best_session_volume':
+        group.bestSessionVolume = pickBetterMetric(
+          group.bestSessionVolume,
+          metric
+        );
+        break;
+      default: {
+        const existingIdx = group.extraPrs.findIndex((e) => e.kind === pr.kind);
+        if (existingIdx >= 0) {
+          group.extraPrs[existingIdx] = {
+            ...group.extraPrs[existingIdx],
+            metric: pickBetterMetric(
+              group.extraPrs[existingIdx].metric,
+              metric
+            ),
+          };
+        } else {
+          group.extraPrs.push({
+            kind: pr.kind,
+            label: PR_KIND_LABELS[pr.kind],
+            metric,
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const dateCmp = b.latestAchievedAt.localeCompare(a.latestAchievedAt);
+    if (dateCmp !== 0) return dateCmp;
+    return a.exerciseName.localeCompare(b.exerciseName);
+  });
 }
 
 export interface GeneratedWarmupSet {
